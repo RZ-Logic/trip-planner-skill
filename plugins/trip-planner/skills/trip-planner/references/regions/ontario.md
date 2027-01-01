@@ -1,6 +1,7 @@
 # Ontario getaways: rider notes
 
-Checked 2026-10-10. The machine-readable side is `ontario.json` (an intercity region file): the script loads it
+Checked 2026-10-10; feed dates, GOST, Grey Transit Route 5 and Prince Edward County taxi fares again on
+2027-01-01. The machine-readable side is `ontario.json` (an intercity region file): the script loads it
 on trips of 50 km or more that start or end in Ontario, together with the origin's own region file (for example
 `gtha.json`). This file covers what the script cannot see. Re-check seasons, holiday rules and fares if this file
 is more than six months old.
@@ -316,7 +317,8 @@ dates (`except`).
 - **Last mile:** Owen Sound Transit city routes (Brooke, Core, Crosstown, East Bayshore): Mon to Fri 06:30 to 18:00 every 30 min, Sat 09:00 to 16:00, no Sunday or holiday service; $3.25 exact cash, day pass $9.
 - **Ride-hail and taxis:** Uber sparse (no city page; do not count on it). Owen Sound 5 Star Taxi 519-378-4747; Bayshore Taxi 519-371-5555; Discount Taxi 519-371-6000; AM2PM Taxi 519-270-3434 (pre-book after 23:00). Tripsy 1-647-249-9977 is a local ride alternative.
 - **Pitfalls:**
-  - GOST is funded only to 2026-12-31 and does not run Christmas Day; it runs normally on other holidays.
+  - GOST is funded to 2027-03-31. Nothing is decided after that, and it can end earlier on 60 days' notice, so check https://www.owensound.ca/roads-transportation/public-transit/guelph-owen-sound-transit-gost/ for a later trip. It does not run Christmas Day; it runs normally on other holidays.
+  - Grey Transit Route 5 (Owen Sound to Wiarton) is not confirmed after 2026-12-31 and the planner leaves it out from then. It may still run: phone 226-910-1001 before relying on it.
   - The city's GOST GTFS shows the 14:30 departure as 02:30; the planner uses a corrected hand-entered timetable.
   - City buses do not run Sundays or holidays; Inglis Falls needs a taxi.
   - FlixBus gaps: none 2026-10-20/21, no Tue or Wed trips Oct 22 to Nov 30.
@@ -326,8 +328,8 @@ dates (`except`).
 - **Why go / best season:** 11 km of sand on Lake Huron with sunsets; July and August.
 - **Gateways:** Sauble Beach FlixBus stop (seasonal); Hepworth Visitor Centre, 465 Bruce St (Grey Transit Route 5 and seasonal FlixBus), about 11 km east.
 - **From the GTA by transit:**
-  - Until 2026-10-19 only: FlixBus 2711 continues past Owen Sound to Hepworth about 11:25 and Sauble about 11:40; the return leaves Sauble 13:35 (Union 18:30). One trip each way.
-  - After that: FlixBus or GOST to Owen Sound, then Grey Transit Route 5 to Hepworth (weekdays), then a taxi.
+  - In summer: FlixBus 2711 continues past Owen Sound to Hepworth about 11:25 and Sauble about 11:40; the return leaves Sauble 13:35 (Union 18:30). One trip each way (2026 times; check flixbus.ca).
+  - The rest of the year: FlixBus or GOST to Owen Sound, then Grey Transit Route 5 to Hepworth (weekdays, once 226-910-1001 confirms it runs), then a taxi.
 - **Last mile:** Grey Transit Route 5 Owen Sound to Hepworth and Wiarton: Mon to Fri, three round trips (from Owen Sound 06:00, 11:15, 20:00; from Wiarton 06:44, 11:59, 20:44; Hepworth about 27 min out), $5, seat must be reserved online at greytransitroute.com or 226-910-1001 (Mon to Fri 09:00 to 16:00). No bus from Hepworth to Sauble.
 - **Ride-hail and taxis:** Uber no. Bayshore Taxi (Owen Sound) 519-371-5555.
 - **Pitfalls:** FlixBus Sauble, Hepworth, Southampton and Port Elgin stops end 2026-10-19 and are not in the winter timetable; Route 5 has no service on 2026-10-12 or 2026-12-25 and is funded only to 2026-12-31; a 2027 summer extension to Sauble is only under consideration.
@@ -336,7 +338,7 @@ dates (`except`).
 ### Lion's Head
 - **Why go / best season:** Bruce Trail cliff-top lookout over Georgian Bay (about 7 km return), village beach and harbour; June to October, fall colour late Sep to Oct.
 - **Gateways:** Wiarton Louisa St stop (end of Grey Transit Route 5); Owen Sound Transit Terminal; Parkbus drop at Lion's Head Beach (1 Forbes St) on its trip dates.
-- **From the GTA by transit:** FlixBus or GOST to Owen Sound, Grey Transit Route 5 to Wiarton (weekdays; arrives 06:43, 11:58, 20:43), then about 35 km by taxi. Parkbus guided day trips (Toronto 08:30 to Lion's Head 12:30, back 17:45 to Toronto 22:30; adult $100) are sold out for 2026.
+- **From the GTA by transit:** FlixBus or GOST to Owen Sound, Grey Transit Route 5 to Wiarton (weekdays; arrives 06:43, 11:58, 20:43; not confirmed after 2026-12-31, so phone 226-910-1001 first), then about 35 km by taxi. Parkbus guided day trips (Toronto 08:30 to Lion's Head 12:30, back 17:45 to Toronto 22:30; adult $100) publish their dates late and sell out: see parkbus.ca.
 - **Last mile:** no public transit north of Wiarton.
 - **Ride-hail and taxis:** Uber no. Bayshore Taxi (Owen Sound) 519-371-5555; book both directions ahead.
 - **Pitfalls:** the last Route 5 bus back leaves Wiarton 20:44 on weekdays and none run weekends; a FlixBus arriving Owen Sound at 11:00 cannot make a same-day Wiarton round trip with a hike (the last FlixBus back leaves Owen Sound at 14:15); the lookout has unrailed cliff edges and the Moore St side trail is closed.

@@ -119,7 +119,7 @@
       "urls": [
         "https://opendata.burlington.ca/gtfs-rt/GTFS_Data.zip",
         "https://files.mobilitydatabase.org/mdb-724/latest.zip",
-        "https://files.mobilitydatabase.org/mdb-724/mdb-724-202608190054/mdb-724-202608190054.zip"
+        "https://files.mobilitydatabase.org/mdb-724/mdb-724-202611130205/mdb-724-202611130205.zip"
       ],
       "bbox": {
         "min_lat": 43.25668,
@@ -173,7 +173,8 @@
     {
       "id": "yrt",
       "name": "York Region Transit",
-      "urls": ["https://www.yrt.ca/google/google_transit.zip", "https://files.mobilitydatabase.org/mdb-728/latest.zip"],
+      "urls": ["https://tirs.yrt.ca/google/google_transit.zip", "https://files.mobilitydatabase.org/mdb-728/latest.zip"],
+      "notes": "The file moved here from www.yrt.ca/google/google_transit.zip, which now answers 404 (checked 2027-01-01). Each file covers one service period only, so it can end before the next one is published.",
       "bbox": {
         "min_lat": 43.72912,
         "max_lat": 44.32131,
@@ -490,7 +491,7 @@
   },
   "transfer_rules": {
     "verified": "2026-10-10",
-    "notes": "Windows run from the boarding of the fare that was paid; a free leg never restarts them. 'card' means the same PRESTO card, PRESTO in a phone wallet, or bank credit/debit card tapped on every leg (the script's 'contactless' payment gets the same transfers); cash, PRESTO tickets and GO e-tickets never get One Fare. Paying cash, a paper transfer comes only from the previous agency. Sources: ttc.ca One Fare and Fares-and-passes, gotransit.com three-hour travel window, mississauga.ca/miway-transit/fares/transfers, brampton.ca transit fares and transfers, oakvilletransit.ca connecting-services and fare-policy, burlington.ca/en/transit/fares.aspx, hamilton.ca HSR transfers, milton.ca go-transit-fare-integration and transfers, yrt.ca One Fare, durhamregiontransit.com transfers. Reviewed against the official pages 2026-10-10.",
+    "notes": "Windows run from the boarding of the fare that was paid; a free leg never restarts them. 'card' means the same PRESTO card, PRESTO in a phone wallet, or bank credit/debit card tapped on every leg (the script's 'contactless' payment gets the same transfers); cash, PRESTO tickets and GO e-tickets never get One Fare. Paying cash, a paper transfer comes only from the previous agency. Sources: ttc.ca One Fare and Fares-and-passes, gotransit.com three-hour travel window, mississauga.ca/miway-transit/fares/transfers, brampton.ca transit fares and transfers, oakvilletransit.ca connecting-services and fare-policy, burlington.ca/en/transit/fares.aspx, hamilton.ca HSR transfers, milton.ca go-transit-fare-integration and transfers, yrt.ca One Fare, durhamregiontransit.com transfers, grt.ca single ticket/fare (120 minutes on buses and trains) and guelph.ca bus fares (90 minutes), both read 2027-01-01. Reviewed against the official pages 2026-10-10.",
     "paper_only": ["Milton Transit"],
     "paper_only_notes": "Agencies with no PRESTO or card readers on board (milton.ca: pay cash or Token Transit, ask for a paper transfer). Paying by card, the rider still pays these in cash, and a leg boarded on their paper transfer is a paper leg: the next agency sees that paper transfer, not a card tap.",
     "same_agency": {

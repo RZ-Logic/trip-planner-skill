@@ -249,10 +249,20 @@ charge more when an event lets out, and nobody publishes by how much; the estima
   day in August and September 2026, so `gtha.json` lists the mirror first and ArcGIS as the fallback.
 - **Burlington** replaces its file about a month before each service period, so the official URL can
   miss today. The script falls back to older copies automatically and says so.
-- **Oakville, Brampton, TTC and YRT** files end around 2026-10-31 / 11-01. If a WARNING says a feed
-  has no service on the trip date, the replacement has not been published yet.
-- **Grand River Transit** (Waterloo Region): official feed unreachable on 2026-10-09. Use the GRT
-  planner.
+- **Every feed covers one service period**, often only weeks ahead: the FEEDS line prints the dates of each. If a
+  WARNING says a feed has no service on the trip date, its next file has not been published yet: plan that leg on
+  the agency's own site.
+- **York Region Transit** moved its file to `https://tirs.yrt.ca/google/google_transit.zip` (the old yrt.ca link
+  answers 404). On 2027-01-01 it ended on 2027-01-02, with new schedules from 2027-01-03, so the next file was
+  due. You can tell it has come when the FEEDS line shows a later end date for York Region Transit. Until then
+  the buses run but the plan leaves them out: use https://yrt.ca/en/schedules-and-maps/service-schedules.aspx ;
+  changes are listed at https://yrt.ca/news/service-changes-and-updates/
+- **Orangeville Transit** runs in 2027, but on 2027-01-01 both copies of its file ended on 2026-12-31, so the plan
+  leaves it out. Buses are back from Saturday 2027-01-02 on two routes, Blue and Orange (weekdays 06:30 to
+  20:45, Saturday 07:15 to 19:15, no Sunday service), and are free until 2027-07-21. Schedule:
+  https://www.orangeville.ca/en/living-here/schedules-and-map.aspx
+- **Grand River Transit** (Waterloo Region) publishes two files, buses and the ION light rail, and both are used.
+  The bus file starts at the next service period, so the script takes the days before it from the mirror.
 - **Halton Hills** has no fixed-route local transit. Georgetown and Acton are served only by GO.
 - **Brampton** declares the America/New_York time zone. It keeps the same clock as Toronto.
 - **Stop map**: `gtha.json` stores each feed's stop cells (about 2 km squares). Rebuild with

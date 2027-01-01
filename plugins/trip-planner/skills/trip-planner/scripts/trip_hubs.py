@@ -3535,8 +3535,8 @@ def _minutes(text):
 
 
 def parse_osm_lots(elements):
-    """Overpass elements -> public parking lots {id, lat, lon, name, park_ride, fee, charge, maxstay_min, capacity}
-    (drop-off, pick-up, staff and permit areas left out by name)."""
+    """Overpass elements -> public parking lots {id, lat, lon, name, park_ride, fee, charge, fee_conditional,
+    maxstay_min, capacity} (drop-off, pick-up, staff and permit areas left out by name)."""
     out = []
     for el in elements or []:
         tags = el.get("tags") or {}
@@ -3554,7 +3554,8 @@ def parse_osm_lots(elements):
         out.append({"id": "%s/%s" % (el.get("type", "node"), el.get("id")), "lat": float(lat), "lon": float(lon),
                     "name": osm_name_cut(tags.get("name") or tags.get("operator") or ""),
                     "park_ride": bool(pr) and pr != "no",
-                    "fee": tags.get("fee", "").strip().lower(), "charge": tags.get("charge", ""),
+                    "fee": tags.get("fee", "").strip().lower(), "charge": safe_text(tags.get("charge", "")),
+                    "fee_conditional": safe_text(tags.get("fee:conditional", "")).strip(),
                     "maxstay_min": _minutes(tags.get("maxstay")), "capacity": tags.get("capacity")})
     return out
 
@@ -3568,12 +3569,16 @@ def _parking():
     return parking
 
 
-def charge_cost(charge, stay_min, arrive, holidays=None):
+def charge_cost(charge, stay_min, arrive, holidays=None, fee="", fee_conditional=""):
     """Cost of a stay parked at `arrive` under an OSM charge tag ('$2/hr;$5 max', '1.75 CAD/30 minutes',
     'Mo-Fr 08:00-18:00 $2/hr; Sa,Su free'), read by parking.py's rate parser so both planners price a tag alike,
-    day and time windows included. None when the tag has no price or says no parking during the stay."""
+    day and time windows included. None when the tag has no price or says no parking during the stay. With a
+    fee:conditional tag ("no" except "yes @ (Mo-Fr 09:00-17:00)") the price is the one for this stay."""
     pk = _parking()
-    rule, _notes = pk.osm_charge_rule({"charge": charge or ""})
+    tags = {"charge": charge or ""}
+    if fee_conditional:
+        tags.update({"fee": fee, "fee:conditional": fee_conditional})
+    rule, _notes = pk.osm_fee_rule(tags, arrive, stay_min, holidays or set())
     if not rule:
         return None
     cost, _basis, fits = pk.price_rule(rule, arrive, stay_min, holidays or set())
@@ -3687,11 +3692,15 @@ def hub_parking(net, clusters, blocks, lots, stay_min, day, holidays, arrive=Non
                 basis, d = "OSM parking near a station", d_rail
             else:
                 continue
-            if lot["fee"] == "no" and not paid_here:
+            cond = "" if paid_here else lot.get("fee_conditional") or ""
+            if lot["fee"] == "no" and not paid_here and not cond:
                 cost, what = 0.0, "free"
             else:
-                cost = charge_cost(lot["charge"], stay_min, arrive, holidays)
-                if cost is not None:
+                cost = charge_cost(lot["charge"], stay_min, arrive, holidays, lot["fee"], cond)
+                if cond and not cost:   # free or paid only at set times: show them
+                    what = "%s (OSM fee condition: %s)" % ("free for this stay" if cost == 0 else
+                                                           "price unknown, check signs", osm_name_cut(cond))
+                elif cost is not None:
                     what = "$%.2f for %g h (OSM charge: %s)" % (cost, stay_h, lot["charge"])
                 elif paid_here:   # the agency lists no free parking here: an untagged or fee=no lot is not free
                     what = "paid parking, price unknown (no free parking at this station), check signs"

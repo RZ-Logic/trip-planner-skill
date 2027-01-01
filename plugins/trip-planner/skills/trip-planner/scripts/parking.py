@@ -2524,6 +2524,9 @@ OH_RULE_RE = re.compile(r"^(?:(?P<days>%s(?:\s*,\s*%s)*)\s*)?(?P<times>off|close
                         % (OH_DAYSEL, OH_DAYSEL, OH_TIME, OH_TIME))
 # OSM opening_hours shown to the agent only in this character set (no quotes, URLs or brackets) and length
 OH_TEXT_RE = re.compile(r"^[A-Za-z0-9 :;,\-/]{1,80}$")
+# an OSM fee:conditional value as shown: the same plain characters plus the condition signs
+FEE_TEXT_RE = re.compile(r"^[A-Za-z0-9 :;,\-/@()<>=+.]{1,100}$")
+FEE_STAY_RE = re.compile(r"^stay\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?\s*(?:h|hrs?|hours?|min(?:ute)?s?))$", re.I)
 
 
 def opening_schedule(text):
@@ -2590,10 +2593,11 @@ def opening_schedule(text):
     return {"week": week, "ph": ph}
 
 
-def open_for_schedule(sched, arrive, stay_min, holidays=()):
+def open_for_schedule(sched, arrive, stay_min, holidays=(), any_part=False):
     """True when the stay [arrive, arrive + stay_min) lies inside one stretch of opening of an
     opening_schedule() result; openings on consecutive days that touch join ("Fr-Sa 20:00-02:00" holds Saturday
-    01:00), and on a public holiday the PH rule applies when the value has one."""
+    01:00), and on a public holiday the PH rule applies when the value has one. any_part: True when any minute of
+    the stay is inside an opening."""
     if sched == "always":
         return True
     end = arrive + dt.timedelta(minutes=stay_min)
@@ -2605,6 +2609,8 @@ def open_for_schedule(sched, arrive, stay_min, holidays=()):
         for a, b in spans:
             ivs.append((d0 + dt.timedelta(minutes=a), d0 + dt.timedelta(minutes=b if b > a else b + 1440)))
         d += dt.timedelta(days=1)
+    if any_part:
+        return any(a < end and b > arrive for a, b in ivs)
     cur = None
     for a, b in sorted(ivs):
         if cur and a <= cur[1]:
@@ -2614,6 +2620,65 @@ def open_for_schedule(sched, arrive, stay_min, holidays=()):
                 return True
             cur = (a, b)
     return bool(cur and cur[0] <= arrive and end <= cur[1])
+
+
+def _fee_clauses(text):
+    """OSM fee:conditional -> [("yes" | "no", condition text)], or None when a clause has another form."""
+    out = []
+    for c in re.findall(r"(?:\([^)]*\)|[^;(])+", text):
+        if c.strip():
+            m = re.match(r"^\s*(yes|no)\s*@\s*(.+?)\s*$", c, re.I)
+            if not m:
+                return None
+            out.append((m.group(1).lower(), re.sub(r"^\((.*)\)$", r"\1", m.group(2)).strip()))
+    return out or None
+
+
+def osm_fee_rule(tags, arrive, stay_min, holidays=()):
+    """osm_charge_rule() for one stay, with the fee:conditional tag ("no" except "yes @ (Mo-Fr 09:00-17:00)", or
+    "yes" except "no @ Sa-Su"): a lot free except at set times is not free for a stay that touches them, and a paid
+    lot is free only for a stay wholly inside its free times. A condition this reader cannot read never makes a lot
+    free: the price is then unknown, and the note shows the condition."""
+    cond = (tags.get("fee:conditional") or "").strip()
+    if not cond:
+        return osm_charge_rule(tags)
+    fee = (tags.get("fee") or "").strip().lower()
+    shown = "OpenStreetMap fee condition: %s" % cond if FEE_TEXT_RE.match(cond) else "OpenStreetMap fee condition not read"
+    clauses = _fee_clauses(cond)
+    unread, paid, free = clauses is None, [], False
+    for value, text in clauses or []:
+        scheds, holds, known = [], True, True
+        for part in re.split(r"\s+AND\s+", text, flags=re.I):
+            st = FEE_STAY_RE.match(part)
+            if st:
+                lim = parse_duration(st.group(2))
+                holds = holds and {"<": stay_min < lim, "<=": stay_min <= lim, ">": stay_min > lim, ">=": stay_min >= lim}[st.group(1)]
+                continue
+            sched = opening_schedule(re.sub(r"(\d{1,2}:\d{2})\+", r"\1-24:00", part))    # "09:00+": to midnight
+            known = known and sched is not None
+            scheds.append(sched)
+        if not holds:
+            continue
+        if not known:
+            unread = True
+        elif value == "no":
+            free = free or all(open_for_schedule(s, arrive, stay_min, holidays) for s in scheds)
+        elif all(open_for_schedule(s, arrive, stay_min, holidays, any_part=True) for s in scheds):
+            paid.append(scheds)
+    charge, timed = tags.get("charge"), False
+    if fee != "no":
+        fee = "no" if free and not paid and not unread else fee
+    elif paid:
+        fee, timed = "yes", not unread
+    elif unread:
+        fee, charge = "yes", None
+    rule, notes = osm_charge_rule(dict(tags, fee=fee, charge=charge))
+    if timed and rule and rule.get("hourly") is not None \
+            and not any(k in rule for k in ("periods", "paid_hours", "paid_days")) \
+            and all(len(s) == 1 and s[0] != "always" and s[0]["ph"] is None for s in paid):
+        rule["periods"] = [{"days": [d], "hours": [hm_text(a), hm_text(b)]}      # the price runs in the paid times only
+                           for (s,) in paid for d, spans in sorted(s["week"].items()) for a, b in spans]
+    return rule, notes + [shown]
 
 
 def facility_free(tags):
@@ -2675,7 +2740,7 @@ def osm_lots(lat, lon, arrive, stay_min, holidays, radius_m, height_m, warnings,
                 kind = "street"
             if tags.get("park_ride") and tags.get("park_ride") != "no":
                 kind = "park_ride"
-            rule, notes = osm_charge_rule(tags)
+            rule, notes = osm_fee_rule(tags, arrive, stay_min, holidays)
             unverified = bool(rule and rule.get("free"))
             facility = unverified and facility_free(tags)
             name = osm_name(tags, kind, lat, lon, la, lo)

@@ -57,8 +57,8 @@ The skill is the folder [`plugins/trip-planner/skills/trip-planner/`](plugins/tr
 | Claude Code plugin | `/plugin marketplace add RZ-Logic/trip-planner-skill`, then `/plugin install trip-planner@rz-logic-skills` |
 | Codex plugin | `codex plugin marketplace add RZ-Logic/trip-planner-skill`, then install from the Plugins Directory |
 | Any client | `npx skills add RZ-Logic/trip-planner-skill` |
-| Claude Code (copy) | `cp -r plugins/trip-planner/skills/trip-planner ~/.claude/skills/` |
-| Codex, Gemini CLI, Cursor, Copilot (copy) | `cp -r plugins/trip-planner/skills/trip-planner ~/.agents/skills/` |
+| Claude Code (copy) | `mkdir -p ~/.claude/skills; cp -r plugins/trip-planner/skills/trip-planner ~/.claude/skills/` |
+| Codex, Gemini CLI, Cursor, Copilot (copy) | `mkdir -p ~/.agents/skills; cp -r plugins/trip-planner/skills/trip-planner ~/.agents/skills/` |
 | claude.ai | `python tools/build_zip.py`, then Customize > Skills > + > Upload `dist/trip-planner.zip`. Turn on code execution and network access. |
 | Claude API | Upload the zip with `POST /v1/skills` and attach it to a container with the code execution tool. The API sandbox has no network, so the agent uses the bundled data and the manual method. With `lat,lon` and `--routing estimate`, a trip whose timetables are all hand-entered or cached still plans offline, with an `OFFLINE` WARNING. |
 

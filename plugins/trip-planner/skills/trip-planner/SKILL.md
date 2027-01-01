@@ -108,7 +108,9 @@ Read the output in this order:
 5. `BEST TRADE-OFFS`: no other hub is both cheaper in ride + fare and earlier (totals within 5% of the
    ride-all cost, at least 1 unit, count as equal; a fare that is unknown or approximate counts as
    at least the dearest exact one among hubs cheaper than riding all the way). Hubs whose ride + fare saves less than 20% of riding all the way
-   are hidden (`--min-saving`). If neither section appears, the WARNINGs say why; answer from the
+   are hidden (`--min-saving`). `OTHER HUBS` below it: the next fastest hubs (arrive-by: the latest to
+   leave), one per vehicle. A hub above is no slower and costs no more beyond that 5%, so they are
+   alternatives, not the pick. If neither section appears, the WARNINGs say why; answer from the
    baselines and the NOTE.
 6. Per option: `book by` (latest time to request the ride), `board`, `ARRIVE`, ride, fare and total,
    legs with route and headsign (branch and direction), `backup if missed` (arrive-by: `safer earlier
@@ -260,6 +262,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/drive_plan.py --origin "ORIGIN" --dest "DEST
 - **`CHARGING`** (EV): each stop's charger, power, minutes and cost estimate, any top-up for the drive
   home, chargers near the destination. Prices are network estimates unless the station lists one. If it
   says "assumed", the 90% start default was used: say so or ask.
+- **`INCIDENTS`**: Toronto road closures on the route. Highway closures need an Ontario 511 key; without
+  one, tell the user to check 511on.ca before leaving.
 - **`LINKS`** navigate to the chosen lot (avoid-tolls version for the toll-free route, a via point for a
   route Google would not pick by itself; Waze and Apple Maps may not follow it); give the one for the
   route you recommend.

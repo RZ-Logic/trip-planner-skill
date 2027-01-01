@@ -30,7 +30,8 @@ Extensions used by the open-data parsers (all optional):
   (a flat price per entry is the arrival day's); "off_season_max_stay_min": n (a time limit that still
   applies off season);
   "rate_year": 2026 (rates published for that year; later years get a note; a place-level rate_year applies
-  to every priced lot of the place); "tax": 0.13 (published rates
+  to every priced lot of the place); "rate_until": "2027-03-31" (the operator says the rates are valid to that
+  date: no note before it is over; also at place level, for lots without their own rate_year); "tax": 0.13 (published rates
   exclude HST); "per_person": {"adult", "child", "senior"} or true (admission per person: the cost is one
   adult unless the party is known); "per_passenger": $ (vehicle price covers the driver, plus $ for each
   passenger); "first_hour": $ (the first hour costs this, later hours the hourly rate; the day maximum
@@ -1708,10 +1709,9 @@ def make_lot(name, lat, lon, kind, rule, source, source_url, confidence, dest, a
     note_bits = [n.rstrip(". ") for n in [notes, r.get("hours_note"), r.get("note")] if n]
     if r.get("season_year") and arrive.year != int(r["season_year"]):
         note_bits.append("season dates are the %d dates; check the %d dates" % (int(r["season_year"]), arrive.year))
-    if r.get("rate_year") and arrive.year > int(r["rate_year"]):
-        note_bits.append("%d rates; check the %d rates" % (int(r["rate_year"]), arrive.year))
     old_rate = None
-    if r.get("rate_year") and arrive.year > int(r["rate_year"]):
+    if r.get("rate_year") and arrive.year > int(r["rate_year"]) and arrive.date().isoformat() > (r.get("rate_until") or ""):
+        note_bits.append("%d rates; check the %d rates" % (int(r["rate_year"]), arrive.year))
         old_rate = "%d price" % int(r["rate_year"])
     unfit = None
     if not fits:
@@ -1831,8 +1831,11 @@ def curated(lat, lon, arrive, stay_min, holidays, radius_m, warnings, party=None
                 rule.setdefault("off_season", season.get("off_season", "free"))
                 if season.get("off_season_max_stay_min"):
                     rule.setdefault("off_season_max_stay_min", season["off_season_max_stay_min"])
-            if rule and p.get("rate_year") and not rule.get("free"):   # the place's fee year covers its priced lots
-                rule.setdefault("rate_year", p["rate_year"])
+            # the place's fee year (and its end date) covers the priced lots that do not state their own
+            if rule and p.get("rate_year") and not rule.get("free") and "rate_year" not in rule:
+                rule["rate_year"] = p["rate_year"]
+                if p.get("rate_until"):
+                    rule.setdefault("rate_until", p["rate_until"])
             # a lot's booking applies in its own season; a park lot ignores the town's paid season
             lot_in_season = (not rule.get("season") or _in_season(arrive.date(), rule["season"])) \
                 and (place_in_season or kind == "park")

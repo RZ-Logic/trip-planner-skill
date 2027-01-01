@@ -357,5 +357,113 @@ class SearchOutput(unittest.TestCase):
                              ["no free or priced parking within 800 m walk; widened the search to 1500 m"])
 
 
+def data_lot(pid, start, arrive, hours):
+    """The lot of a curated place whose name starts with `start`, priced for the stay."""
+    p = next(x for x in pk.load_places() if x["id"] == pid)
+    lots, _rules, _res, _src = pk.curated(p["match"]["lat"], p["match"]["lon"], arrive, hours * 60, set(), 6000, [])
+    return next(x for x in lots if x["name"].startswith(start))
+
+
+class PriceYear(unittest.TestCase):
+    def test_every_priced_lot_says_the_year_of_its_price(self):
+        for p in pk.load_places():
+            for x in p["lots"]:
+                r = x.get("rule")
+                if r and not r.get("free"):
+                    self.assertTrue(r.get("rate_year") or p.get("rate_year"), "%s / %s" % (p["id"], x["name"]))
+
+    def test_last_years_price_is_marked_on_this_years_date(self):
+        for pid, name in (("goderich", "Main Beach lot"), ("kingston-downtown", "Hanson"), ("barrie-waterfront", "Centennial Beach")):
+            x = data_lot(pid, name, SAT_JUL, 4)
+            self.assertGreater(x["cost"], 0)
+            self.assertIn("2026 rates; check the 2027 rates", x["notes"], name)
+            self.assertEqual(pk.check_hint(x)["why"], "2026 price")
+            self.assertNotIn("rates; check", data_lot(pid, name, SAT_JUL.replace(year=2026), 4)["notes"])
+
+    def test_a_stated_end_date_replaces_the_calendar_year(self):
+        parks = [("bronte-creek", "Bronte Creek"), ("sandbanks", "Outlet Beach"), ("sibbald-point", "Sibbald"),
+                 ("pinery", "Day use P1"), ("algonquin-hwy60-west", "Whiskey"), ("algonquin-hwy60-east", "Lookout")]
+        for pid, name in parks:
+            for day, old in ((dt.datetime(2027, 2, 6, 10), False), (dt.datetime(2027, 3, 31, 10), False),
+                             (dt.datetime(2027, 4, 1, 10), True)):
+                x = data_lot(pid, name, day, 4)
+                self.assertEqual(x["cost"], 21.0)
+                self.assertEqual("check the 2027 rates" in x["notes"], old, (pid, day))
+                self.assertEqual(pk.check_hint(x) is not None, old, (pid, day))
+        # the town's lot listed with a provincial park keeps the town's own year
+        beach = data_lot("wasaga-beach-provincial-park", "Dunkerron", dt.datetime(2027, 3, 20, 10), 4)
+        self.assertIn("2026 rates; check the 2027 rates", beach["notes"])
+
+    def test_no_advice_whose_date_is_over(self):
+        gone = ("until Sep 30, 2026", "valid to 2026-12-31", "check before January", "proposed $17", "Oct 18, 2026",
+                "Oct 31, 2026", "2026-07-17", "Nov 8, 2026")
+        for p in pk.load_places():
+            text = " ".join(list(p.get("rules") or []) + [x.get("notes") or "" for x in p["lots"]])
+            for g in gone:
+                self.assertNotIn(g, text, p["id"])
+
+
+class PlaceRates(unittest.TestCase):
+    def cost(self, *a):
+        x = data_lot(*a)
+        return x["cost"], x["fits_stay"]
+
+    def test_grand_bend_night(self):
+        night = dt.datetime(2027, 7, 10, 20, 0)
+        for name, overnight, late, day in (("Municipal Dr", 10.0, 0.0, 0.0), ("Huron Ave", 18.0, 0.0, 35.0), ("Mid Town", 18.0, 0.0, 30.0)):
+            self.assertEqual(self.cost("grand-bend", name, night, 13), (overnight, True))    # to 09:00
+            self.assertEqual(self.cost("grand-bend", name, night, 7), (late, True))          # gone by 03:00
+            self.assertEqual(self.cost("grand-bend", name, SAT_JUL, 6), (day, True))
+            self.assertEqual(self.cost("grand-bend", name, SAT, 6), (0.0, True))             # winter day
+            self.assertEqual(self.cost("grand-bend", name, SAT, 24), (10.0, True))           # winter night
+        self.assertEqual(self.cost("grand-bend", "Municipal Dr", night, 37), (20.0, True))   # two nights
+
+    def test_niagara_winter(self):
+        for name in ("Niagara Parks Lot A", "Niagara Parks Lot B", "Queen Victoria Place"):
+            x = data_lot("niagara-falls", name, WED, 5)
+            self.assertEqual(x["cost"], 20.0, name)
+            self.assertIn("$36", x["notes"])
+            for month, want in ((2, 30.0), (7, 40.0), (10, 35.0), (11, 35.0), (12, 40.0)):
+                self.assertEqual(data_lot("niagara-falls", name, dt.datetime(2027, month, 20, 10), 5)["cost"], want, (name, month))
+        for name in ("City Lot 4", "City Lot 18", "City Lot 20"):
+            x = data_lot("niagara-falls", name, WED, 5)
+            self.assertIsNone(x["cost"], name)
+            self.assertIn("price unknown", x["cost_text"])
+            self.assertEqual(self.cost("niagara-falls", name, SAT_JUL, 5), (12.0, True))
+
+    def test_blue_mountain_overflow_lot_is_paid(self):
+        for at in (SAT, SAT_JUL):
+            x = data_lot("blue-mountain-village", "P2A", at, 5)
+            self.assertIsNone(x["cost"])
+            self.assertIn("price unknown", x["cost_text"])
+            self.assertIn("run by another company", x["notes"])
+            self.assertEqual(self.cost("blue-mountain-village", "P2 ", at, 5), (15.0, True))
+            self.assertEqual(self.cost("blue-mountain-village", "P3", at, 5), (0.0, True))
+            _res, warnings = near(44.5018, -80.3165, at, 5)
+            self.assertFalse([w for w in warnings if "free parking" in w and "P2A" in w])
+        rules = next(p for p in pk.load_places() if p["id"] == "blue-mountain-village")["rules"]
+        self.assertFalse([r for r in rules if r.startswith("Free resort lots") and "P2A" in r])
+
+    def test_exhibition_place_2027(self):
+        for at in (WED, WED.replace(hour=18)):       # no evening rate any more
+            self.assertEqual([data_lot("ontario-place-exhibition", "Exhibition Place Lot %d" % n, at, 3)["cost"]
+                              for n in (852, 853, 855, 856)], [20.0, 20.0, 17.0, 17.0])
+        self.assertNotIn("check the 2027", data_lot("ontario-place-exhibition", "Exhibition Place Lot 852", WED, 3)["notes"])
+
+    def test_collingwood_2027(self):
+        self.assertEqual(self.cost("collingwood", "Hurontario", WED, 2), (4.0, True))
+        self.assertEqual(self.cost("collingwood", "Ste. Marie", WED, 4), (5.0, True))
+        self.assertEqual(self.cost("collingwood", "Ste. Marie", SAT, 4), (0.0, True))
+
+    def test_night_rules_are_said_on_the_lot(self):
+        for name in ("Centennial Pool", "Charles Street", "Division Street", "Covert Street"):
+            x = data_lot("cobourg", name, dt.datetime(2027, 1, 9, 20, 30), 3)
+            self.assertIn("$10 overnight permit", x["notes"], name)
+            self.assertEqual(x["cost"], 0.0)        # not added to the price: the town does not say how they combine
+        x = data_lot("brockville", "Blockhouse Island", dt.datetime(2027, 1, 8, 19, 0), 14)
+        self.assertEqual((x["cost"], x["fits_stay"]), (9.0, True))      # the winter ban is for streets
+        self.assertIn("streets", x["notes"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -58,7 +58,7 @@ class PricingTest(unittest.TestCase):
     def test_niagara_lots_use_month_prices(self):
         places = {p["id"]: p for p in pk.load_places()}
         a = next(x for x in places["niagara-falls"]["lots"] if x["name"].startswith("Niagara Parks Lot A"))
-        self.assertEqual(a["rule"]["flat_by_month"][9], 30)
+        self.assertEqual(a["rule"]["flat_by_month"][9], 35)
 
     def test_lot_names_do_not_repeat_free(self):
         for p in pk.load_places():

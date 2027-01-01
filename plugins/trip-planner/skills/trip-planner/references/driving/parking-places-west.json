@@ -1,7 +1,7 @@
 {
  "verified": "2026-10-10",
- "description": "Curated parking for tourist places west and north of Toronto (agent PLACES-W). Coordinates are OSM elements (lot centre) or OSM street vertices, never estimated; 'osm' names the element. rule null = price unknown, check signs. 'price_confidence' is the curator's view of the price data (high: current official page; medium: partly inferred; low: no fee published, so its lots get a check line). free_source: osm marks a free lot whose only evidence of being free is an OSM fee=no tag; it is shown as unverified.",
- "rule_conventions": "hourly is $ per hour; per_min is the billing increment in minutes (charge = ceil(minutes / per_min) x hourly x per_min / 60); flat is per entry or per booking; season ends that move by year use named anchors (labour_day, victoria_day, fri_before_victoria_day, thanksgiving), resolved for the trip year; fixed operator dates for one year carry season_year; off season a lot is free unless the rule has off_season_rule (a full rule priced off season) or off_season \"unknown\" (no published price off season); with either, or off_season_flat, a stay partly in season prices each part under its own season's price. Lot hours and no-overnight rules go in the lot's rule as no_parking ([{\"days\": [0-6], \"hours\": [from, to], \"all_days\": true}], plus \"season\": [MM-DD, MM-DD] for a winter ban), not only in notes: notes do not affect whether a lot fits the stay.",
+ "description": "Curated parking for tourist places west and north of Toronto. Coordinates are OSM elements (lot centre) or OSM street vertices, never estimated; 'osm' names the element. rule null = price unknown, check signs. 'price_confidence' is the curator's view of the price data (high: current official page; medium: partly inferred; low: no fee published, so its lots get a check line). free_source: osm marks a free lot whose only evidence of being free is an OSM fee=no tag; it is shown as unverified.",
+ "rule_conventions": "hourly is $ per hour; per_min is the billing increment in minutes (charge = ceil(minutes / per_min) x hourly x per_min / 60); flat is per entry or per booking; season ends that move by year use named anchors (labour_day, victoria_day, fri_before_victoria_day, thanksgiving), resolved for the trip year; fixed operator dates for one year carry season_year; rate_year is the year a price was published for (later dates get a check note), and rate_until the last day the operator says it is valid; a lot without a season takes the season of its place (season null: the rule holds all year); off season a lot is free unless the rule has off_season_rule (a full rule priced off season) or off_season \"unknown\" (no published price off season); with either, or off_season_flat, a stay partly in season prices each part under its own season's price. Lot hours and no-overnight rules go in the lot's rule as no_parking ([{\"days\": [0-6], \"hours\": [from, to], \"all_days\": true}], plus \"season\": [MM-DD, MM-DD] for a winter ban), not only in notes: notes do not affect whether a lot fits the stay.",
  "osm_attribution": "Coordinates (c) OpenStreetMap contributors, ODbL 1.0",
  "places": [
   {
@@ -21,12 +21,13 @@
    "source": "https://www.lambtonshores.ca/living-here/parking/",
    "source_date": "2026 (town page 2026; brochure titled 2026, map revised July 2024)",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Pay with the HotSpot app (zone number on signs) or at the pay-and-display machine in each lot.",
-    "Free lots: Gill Rd lot, Municipal Dr lot (behind the Legion) and the Ontario St S lot south of the Main St intersection (33-37 Ontario St S; not located in OSM, look for the FREE sign).",
+    "Free lots: Gill Rd lot, Municipal Dr lot (behind the Legion, free until 03:00) and the Ontario St S lot south of the Main St intersection (33-37 Ontario St S; not located in OSM, look for the FREE sign).",
     "Main St and River Rd street parking: $3.00/h, 2 h maximum, 08:00 to 18:00 in season.",
-    "Beach lots open 06:00 to 23:00, no overnight; overnight $10 via HotSpot at Huron Ave, Mid Town and Municipal Dr lots.",
+    "Beach lots open 06:00 to 23:00, no overnight; overnight $10 via HotSpot at Huron Ave, Mid Town and Municipal Dr lots (charged here for a stay that touches 03:00 to 06:00, all year).",
     "No street parking 03:00 to 06:00 without a permit.",
     "The free lots are a 5 to 10 min walk from the beach."
    ],
@@ -127,19 +128,22 @@
      "kind": "lot",
      "rule": {
       "hourly": 8.0,
-      "daily_max": 35.0,
-      "paid_hours": [
-       "08:00",
-       "18:00"
+      "periods": [
+       {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["08:00", "18:00"], "max": 35.0},
+       {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["03:00", "06:00"], "flat": 10.0}
       ],
       "season": [
        "05-15",
        "labour_day"
       ],
-      "off_season": "free"
+      "off_season_rule": {
+       "periods": [
+        {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["03:00", "06:00"], "flat": 10.0}
+       ]
+      }
      },
      "capacity": null,
-     "notes": "5 Huron Ave; lot open 06:00 to 03:00",
+     "notes": "5 Huron Ave; lot open 06:00 to 03:00; staying past 03:00 needs the $10 overnight pass (HotSpot)",
      "source": "https://www.lambtonshores.ca/living-here/parking/",
      "osm": "way/1306964876"
     },
@@ -150,19 +154,22 @@
      "kind": "lot",
      "rule": {
       "hourly": 8.0,
-      "daily_max": 30.0,
-      "paid_hours": [
-       "08:00",
-       "18:00"
+      "periods": [
+       {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["08:00", "18:00"], "max": 30.0},
+       {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["03:00", "06:00"], "flat": 10.0}
       ],
       "season": [
        "05-15",
        "labour_day"
       ],
-      "off_season": "free"
+      "off_season_rule": {
+       "periods": [
+        {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["03:00", "06:00"], "flat": 10.0}
+       ]
+      }
      },
      "capacity": null,
-     "notes": "7 Eilber Rd; lot open 06:00 to 03:00",
+     "notes": "7 Eilber Rd; lot open 06:00 to 03:00; staying past 03:00 needs the $10 overnight pass (HotSpot)",
      "source": "https://www.lambtonshores.ca/living-here/parking/",
      "osm": "way/1291132379"
     },
@@ -203,10 +210,13 @@
      "lon": -81.753973,
      "kind": "lot",
      "rule": {
-      "free": true
+      "periods": [
+       {"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["03:00", "06:00"], "flat": 10.0}
+      ],
+      "season": null
      },
      "capacity": null,
-     "notes": "20 Municipal Dr, behind the Legion (matched by the Legion address); free until 03:00; RV and boat trailer spaces",
+     "notes": "20 Municipal Dr, behind the Legion (matched by the Legion address); free until 03:00, staying later needs the $10 overnight pass (HotSpot); RV and boat trailer spaces",
      "source": "https://www.lambtonshores.ca/living-here/parking/",
      "osm": "way/1291131249"
     },
@@ -337,6 +347,7 @@
    "source": "https://www.goderich.ca/living-here/parking/beaches-and-waterfront-parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "The entire waterfront (Main Beach, Rotary Cove, St. Christopher's Beach, harbour) is paid: $7.00/h or $35.00/day, 09:00 to 17:00, May 15 to Oct 15. Pay at machines or Passport Parking, zone 20804.",
@@ -587,6 +598,7 @@
    "source": "https://southbrucepeninsula.com/parks-recreation-culture/parks-trails/sauble-beach/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Everything near the beach is paid in season unless signed otherwise: $7.00/h or $30.00/day, 08:00 to 17:00. Passport Parking app (zone 3030) or machines on Lakeshore Blvd N (no bills).",
@@ -669,6 +681,7 @@
    "source": "https://www.northbrucepeninsula.ca/discover/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "medium",
    "rules": [
     "Big Tub Rd and Little Cove need an online reservation May 15 to Sep 15 (book on the municipal parking page). Little Cove books in 4 h slots, at most 14 days ahead; when full there is no access and no roadside parking.",
@@ -794,12 +807,13 @@
    "source": "https://parks.canada.ca/pn-np/on/bruce/activ/emplacements-locations/parking",
    "source_date": "2026 (page modified 2026-09-02)",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Grotto and Indian Head Cove: a confirmed parking reservation is required May 1 to Oct 31, 4 h slots 08:00-12:00, 09:00-13:00, 12:00-16:00, 13:00-17:00, 16:00-20:00, 17:00-21:00.",
     "No drop-offs and no walking on Cyprus Lake Rd; without a booking there is no access.",
     "Cost: parking $17.50 per vehicle plus $3.50 online reservation fee, plus admission (adult $10.00, family $19.50; youth free). Arrive with at least 2 h left in your slot.",
-    "Cyprus Lake Campground closed to Oct 31, 2026 (bear activity); check alerts before going.",
+    "Cyprus Lake Campground was closed for part of 2026 (bear activity); check the Parks Canada alerts before going.",
     "The hike from the lot to the Grotto is about 1 h round trip."
    ],
    "reservation": {
@@ -869,6 +883,7 @@
    "source": "https://parks.canada.ca/pn-np/on/bruce/activ/emplacements-locations/parking",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "medium",
    "rules": [
     "Reservation required Jun 19 to Sep 7, 6 h slots 07:00-13:00 or 14:00-20:00; Sep 8 to Jun 18 first come, first served with self-registration (park fees still apply).",
@@ -921,6 +936,7 @@
    "source": "https://www.northbrucepeninsula.ca/discover/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Dyers Bay Rd lot (941 Dyers Bay Rd) and Devil's Monument (Borchardt Rd) need online reservations May 15 to Sep 15: 1 h blocks at $5, $30 daily maximum.",
@@ -974,10 +990,11 @@
    "source": "https://www.northbrucepeninsula.ca/discover/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "medium",
    "rules": [
     "McCurdy Dr lot (Lion's Head Lookout trail) needs a reservation May 15 to Oct 15: 4 h $20 or full day $30, booked at least 24 h ahead.",
-    "Lion's Head Arena (4 Tackabury St) is the overflow: $3/h or $15/day, reservations encouraged, free shuttle Jul 3 to Sep 7 (Fri to Sun and holidays, 10:00 to 18:00). Not located in OSM.",
+    "Lion's Head Arena (4 Tackabury St) is the overflow: $3/h or $15/day, reservations encouraged, free summer shuttle (Jul 3 to Sep 7 in 2026, Fri to Sun and holidays, 10:00 to 18:00). Not located in OSM.",
     "Village lots and on-street spaces are paid May 15 to Sep 15; check signs."
    ],
    "reservation": {
@@ -1028,6 +1045,7 @@
    "source": "https://www.wasagabeach.com/programs-services/parking/",
    "source_date": "2026 (By-law 2025-66, effective 2026-01-01)",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "medium",
    "rules": [
     "Town beach lots: $6.00/h with a 2 h minimum ($12), then $2.00 per 20 min, $35.00/day (standard) or $40.00/day (premium: Playland, First St, Third St, Spruce, Allenwood). Pay with HONK; HST extra.",
@@ -1249,6 +1267,7 @@
    "source_date": "2026 (operating dates from the park page, fee from the park blog)",
    "confidence": "curated",
    "rate_year": 2026,
+   "rate_until": "2027-03-31",
    "price_confidence": "high",
    "rules": [
     "Ontario Parks daily vehicle permit $21.00 (Ontario seniors $16.75); not valid in town lots and not transferable between beach areas.",
@@ -1341,6 +1360,7 @@
       ],
       "off_season": "free",
       "season_year": 2026,
+      "rate_year": 2026,
       "tax": 0.13
      },
      "capacity": null,
@@ -1360,14 +1380,15 @@
    },
    "season": null,
    "source": "https://www.bluemountain.ca/discover-blue/getting-here/parking",
-   "source_date": "2026 (resort page; Village 2026 summer map)",
+   "source_date": "2027 (resort page read 2027-01-01; Village 2026 summer map)",
    "confidence": "curated",
+   "rate_year": 2027,
    "price_confidence": "high",
    "rules": [
-    "P2 (Village Base) is the only paid resort lot: first hour free, $15 for 1 to 12 h, $30 over 12 h (max 24 h); ticket on entry, pay by card at the kiosk or exit gate; no in/out privileges.",
-    "Free resort lots: P2A (across from P2, fills quickly), P1 and P1A (South Base, summer shuttle stop), P3 (Inn Base, 20 paid EV chargers), P4, P5, P6.",
-    "Two Freed Developments convenience lots (next to the Westin and across from P2) are paid by app.",
-    "On peak days P2 and P2A are full by early morning; use P1 and the shuttle."
+    "P2 (Village Base) is the paid resort lot: first hour free, $15 for 1 to 12 h, $30 over 12 h (max 24 h); ticket on entry, pay by card at the kiosk or exit gate; no in/out privileges.",
+    "Free resort lots: P1 and P1A (South Base, summer shuttle stop), P3 (Inn Base, 20 paid EV chargers), P4, P5, P6.",
+    "Three lots run by another company (Freed Developments), not by the resort, are paid by app: P2A, across from P2 and next to the Westin. No price is published online.",
+    "On peak days P2 and P2A are full by early morning; use P1 (a shuttle runs in season only, otherwise it is a walk)."
    ],
    "reservation": {
     "required": false,
@@ -1408,11 +1429,9 @@
      "lat": 44.506125,
      "lon": -80.311448,
      "kind": "resort",
-     "rule": {
-      "free": true
-     },
+     "rule": null,
      "capacity": null,
-     "notes": "across from P2; not resort-owned; fills quickly",
+     "notes": "across from P2; paid by app, run by another company (Freed Developments), no price published; fills quickly",
      "source": "https://www.bluemountainvillage.ca/parking",
      "osm": "way/197567757",
      "often_full": true
@@ -1507,14 +1526,15 @@
    },
    "season": null,
    "source": "https://www.collingwood.ca/parking/downtown-parking",
-   "source_date": "2026",
+   "source_date": "2027 (fees by-law 2026-080 and town page, read 2027-01-01)",
    "confidence": "curated",
+   "rate_year": 2027,
    "price_confidence": "high",
    "rules": [
-    "Downtown: Hurontario St $1.50/h (3 h max); other meters and municipal lots $1.00/h, Mon to Fri 08:00 to 18:00; free weekends and the town's listed holidays (including the Civic Holiday, Easter Monday, Sep 30 and Nov 11). Pay with HotSpot.",
-    "Waterfront (Sunset Point, Princeton Shores, Harbourlands, Millennium Park): $10.00/h, $50.00/day, 09:00 to 21:00 (harbour 07:00 to 21:00), from the Friday before Victoria Day to Thanksgiving Monday (May 15 to Oct 12 in 2026); non-resident season permit $125.",
+    "Downtown: Hurontario St $2.00/h (3 h max); other meters and municipal lots $1.25/h (2027 rates), Mon to Fri 08:00 to 18:00; free weekends and the town's listed holidays (including the Civic Holiday, Easter Monday, Sep 30 and Nov 11). Pay with HotSpot.",
+    "Waterfront (Sunset Point, Princeton Shores, Harbourlands, Millennium Park): $10.00/h, $50.00/day, 09:00 to 21:00 (harbour 07:00 to 21:00), from the Friday before Victoria Day to Thanksgiving Monday (May 15 to Oct 12 in 2026); non-resident season permit $130.",
     "Resident-only areas: 30 angled spaces by the Sunset Point playground and the Princeton Shores tennis court lot.",
-    "Harbour House underground parking (31 Huron St, P1) is public; $10/month permit until Sep 30, 2026.",
+    "Harbour House underground parking (31 Huron St, P1) is public at the downtown lot rate under a temporary arrangement; check that it is still open.",
     "No street parking 01:00 to 07:00 from Nov 1 to Mar 31."
    ],
    "reservation": {
@@ -1530,7 +1550,7 @@
      "lon": -80.216878,
      "kind": "street",
      "rule": {
-      "hourly": 1.5,
+      "hourly": 2.0,
       "paid_days": [
        0,
        1,
@@ -1569,7 +1589,7 @@
       "hours_note": "Nov 1 to Mar 31: no street parking 01:00 to 07:00"
      },
      "capacity": null,
-     "notes": "$1.50/h, 3 h max",
+     "notes": "$2.00/h, 3 h max",
      "source": "https://www.collingwood.ca/parking/downtown-parking",
      "osm": "way/1040907897"
     },
@@ -1579,7 +1599,7 @@
      "lon": -80.215985,
      "kind": "lot",
      "rule": {
-      "hourly": 1.0,
+      "hourly": 1.25,
       "paid_days": [
        0,
        1,
@@ -1687,6 +1707,7 @@
    "source": "https://www.stratford.ca/live-here/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Meters and lots are paid Mon to Sat, 09:00 to 20:00 from Apr 1 to Oct 31 and 09:00 to 18:00 from Nov 1 to Mar 31; free Sundays and holidays. Lots $1.25/h, street $1.50/h; HotSpot app or pay-by-plate.",
@@ -2699,6 +2720,7 @@
    "source": "https://www.centrewellington.ca/news/posts/centre-wellington-preparing-to-resume-consistent-parking-enforcement/",
    "source_date": "2026-10-09",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Downtown Elora paid parking (started May 8, 2026: $3/h) was suspended on Jun 10, 2026 and remains paused as of Oct 9, 2026; parking is free. Any restart goes to Council first.",
@@ -2856,6 +2878,7 @@
    "source": "https://www.norfolkcounty.ca/home-property-and-neighbourhood/roads-parking-and-traffic/parking/paid-parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Only three paid areas, $4.00/h, 10:00 to 18:00 daily, Jun 15 to Labour Day: Clinton St lot (Clinton at Main, 62 spaces), Lift Bridge lot (Harbour St, 30 spaces) and Harbour St near the museum (9 spaces). Pay with HotSpot, QR code or terminals; no cash.",
@@ -2924,6 +2947,7 @@
    "source": "https://www.centralelgin.org/sandbox-1/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "New for 2026: $6.00/h; daily rates by distance to the beach: Main Beach and Lotus Lane $30.00, Old Ball Park, Little Beach and West Pier $25.00, East Pier and West Pier Expansion $20.00. Boat launch $30.00 flat per 24 h.",
@@ -3020,9 +3044,10 @@
    },
    "season": null,
    "source": "https://blog.ontarioparks.ca/visit-pinery/",
-   "source_date": "2026",
+   "source_date": "2026 (fees effective 2026-04-01 to 2027-03-31)",
    "confidence": "curated",
    "rate_year": 2026,
+   "rate_until": "2027-03-31",
    "price_confidence": "high",
    "rules": [
     "Daily vehicle permit $21.00 (Ontario seniors $16.75), valid in all day-use lots; open all year.",
@@ -3178,15 +3203,16 @@
    },
    "season": null,
    "source": "https://www.algonquinpark.on.ca/visit/general_park_info/fees-day-use.php",
-   "source_date": "2026",
+   "source_date": "2026 (fees effective 2026-04-01 to 2027-03-31)",
    "confidence": "curated",
    "rate_year": 2026,
+   "rate_until": "2027-03-31",
    "price_confidence": "high",
    "rules": [
     "Daily vehicle permit $21.00 for any stop on Hwy 60 (trails, beaches, Visitor Centre, picnic areas); driving straight through needs no permit.",
     "Buy online up to 5 days ahead (sales open 07:00) or by phone 1-888-668-7275; not sold in person. Choose the Highway 60 Corridor entry point; capacity is limited.",
     "Permits are valid 07:00 to 22:00 on the day; enter the licence plate when buying.",
-    "Booth's Rock Trail needs the special 'DVP Booth's Rock Trail + Hwy 60' permit Sep 12 to Oct 18, 2026 (same price)."
+    "Booth's Rock Trail needs the special 'DVP Booth's Rock Trail + Hwy 60' permit in the fall colour season (Sep 12 to Oct 18 in 2026; same price)."
    ],
    "reservation": {
     "required": true,
@@ -3303,15 +3329,16 @@
    },
    "season": null,
    "source": "https://www.algonquinpark.on.ca/visit/general_park_info/fees-day-use.php",
-   "source_date": "2026",
+   "source_date": "2026 (fees effective 2026-04-01 to 2027-03-31)",
    "confidence": "curated",
    "rate_year": 2026,
+   "rate_until": "2027-03-31",
    "price_confidence": "high",
    "rules": [
     "Daily vehicle permit $21.00 for any stop on Hwy 60 (trails, beaches, Visitor Centre, picnic areas); driving straight through needs no permit.",
     "Buy online up to 5 days ahead (sales open 07:00) or by phone 1-888-668-7275; not sold in person. Choose the Highway 60 Corridor entry point; capacity is limited.",
     "Permits are valid 07:00 to 22:00 on the day; enter the licence plate when buying.",
-    "Booth's Rock Trail needs the special 'DVP Booth's Rock Trail + Hwy 60' permit Sep 12 to Oct 18, 2026 (same price)."
+    "Booth's Rock Trail needs the special 'DVP Booth's Rock Trail + Hwy 60' permit in the fall colour season (Sep 12 to Oct 18 in 2026; same price)."
    ],
    "reservation": {
     "required": true,
@@ -3743,6 +3770,7 @@
    "source": "https://www.barrie.ca/services-payments/transportation-parking/parking",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Waterfront lots (Centennial Beach, Johnson's Beach, Minet's Point, Centennial boat launch, Tyndale, Will Dwyer, Southshore): $15.00/h, $60.00/day without a permit, enforced 24/7 all year.",
@@ -3946,6 +3974,7 @@
    "source": "https://www.orillia.ca/roads-and-environment/parking/",
    "source_date": "2026",
    "confidence": "curated",
+   "rate_year": 2026,
    "price_confidence": "high",
    "rules": [
     "Car parking at Couchiching Beach Park, Centennial Park and Veterans' Memorial Park is free for everyone; boat trailers pay (non-residents).",

@@ -184,8 +184,9 @@ OSM_NAME_MAX = 80
 
 
 def osm_name_cut(s, n=OSM_NAME_MAX):
-    """An OpenStreetMap name or operator as printed: anyone can edit it, so at most n characters ('...' when
-    cut). None stays None."""
+    """An OpenStreetMap name or operator as printed: anyone can edit it, so cleaned like all outside text
+    (safe_text) and at most n characters ('...' when cut). None stays None."""
+    s = safe_text(s)
     if s is None or len(s) <= n:
         return s
     return s[:n - 3].rstrip() + "..."
@@ -498,7 +499,9 @@ def parse_when(text, tzname, region, warnings):
             warnings.append("time zone %s is unknown to this Python (no tz database), so 'now' uses the computer's "
                             "clock offset. Pass an explicit 'YYYY-MM-DD HH:MM' or `pip install tzdata`." % tzname)
         return now
-    txt = text.strip().replace("T", " ")
+    # seconds may follow and are dropped; anything else after the minutes (Z, an offset, AM or PM) is an error, never
+    # a time read without it
+    txt = re.sub(r"(\d:\d{2}):[0-5]\d(\.\d+)?$", r"\1", text.strip().replace("T", " "))
     if re.match(r"^\d{1,2}:\d{2}$", txt):
         now, _ = local_now(tzname, region)
         hh, mm = txt.split(":")
@@ -508,7 +511,7 @@ def parse_when(text, tzname, region, warnings):
             warnings.append("%s has already passed today, so the plan is for tomorrow (%s). Pass a full "
                             "'YYYY-MM-DD HH:MM' to choose the day." % (txt, when.strftime("%a %Y-%m-%d")))
         return when
-    return dt.datetime.strptime(txt[:16], "%Y-%m-%d %H:%M")
+    return dt.datetime.strptime(txt, "%Y-%m-%d %H:%M")
 
 
 def same_clock(tz_a, tz_b):
@@ -678,7 +681,7 @@ def _geocode(text, label, warnings, strict=True):
             {"q": query, "format": "jsonv2", "limit": 1})
         data = cached_json(url, 20, 1.1)  # policy: max 1 request/second, cache results
         if data:
-            nom = data[0]
+            nom = dict(data[0], display_name=safe_text(data[0].get("display_name") or text))   # printed as the label
     except Exception as e:  # noqa: BLE001
         if _tls_failed(e):
             tls.append("nominatim.openstreetmap.org")
@@ -687,7 +690,7 @@ def _geocode(text, label, warnings, strict=True):
             causes.append(_net_cause(e))
         warnings.append("Nominatim geocoding failed for %s (%s)" % (label, e))
     if nom and (nom.get("addresstype") in PRECISE_GEOCODE or nom.get("category") in PRECISE_GEOCODE):
-        return float(nom["lat"]), float(nom["lon"]), nom.get("display_name", text)
+        return float(nom["lat"]), float(nom["lon"]), nom["display_name"]
     try:
         q = {"q": query, "limit": 1}
         if nom:   # bias toward the street Nominatim found (3 decimals: the street, not a door)
@@ -698,12 +701,12 @@ def _geocode(text, label, warnings, strict=True):
             lon, lat = feats[0]["geometry"]["coordinates"]
             p = feats[0]["properties"]
             town = p.get("city") or p.get("town") or p.get("locality") or p.get("district")
-            name = ", ".join(str(x) for x in (p.get("housenumber"), p.get("street"), town, p.get("state"),
-                                              p.get("country")) if x) or text
+            name = safe_text(", ".join(str(x) for x in (p.get("housenumber"), p.get("street"), town, p.get("state"),
+                                                        p.get("country")) if x) or text)
             far = haversine_m(float(lat), float(lon), float(nom["lat"]), float(nom["lon"])) if nom else 0.0
             if far > PHOTON_MAX_FROM_STREET_M:   # a same-named street elsewhere: fall back to the street below
                 warnings.append("Photon's house match for %s (%s) is %.0f km from the street Nominatim found (%s), "
-                                "so it was not used." % (label, name, far / 1000.0, nom.get("display_name", "")))
+                                "so it was not used." % (label, name, far / 1000.0, nom["display_name"]))
             else:
                 check_place_words(text, p, label, name, warnings)
                 return float(lat), float(lon), name
@@ -721,11 +724,11 @@ def _geocode(text, label, warnings, strict=True):
                              "could be kilometres from the real address and the hubs in range would be wrong. Get "
                              "the exact spot from a map or places tool and pass it as 'lat,lon', or rerun with "
                              "--allow-street-match to plan from the street anyway."
-                             % (label, text, nom.get("display_name", "")))
+                             % (label, text, nom["display_name"]))
         warnings.append("%s %r was only found at street level (%s), so the point may be off by a kilometre or more. "
                         "Hubs in range can change; ask for a pin, a nearby landmark or 'lat,lon'."
                         % (label, text, nom.get("addresstype")))
-        return float(nom["lat"]), float(nom["lon"]), nom.get("display_name", text)
+        return float(nom["lat"]), float(nom["lon"]), nom["display_name"]
     if tls and len(tls) + len(blocked) == 2:
         raise SystemExit(tls_failed_message(tls))
     if len(blocked) == 2:
@@ -1507,7 +1510,7 @@ def feed_timezone(path):
         idx, rows = gz.table("agency.txt")
         for r in rows:
             if r and col(r, idx, "agency_timezone"):
-                return col(r, idx, "agency_timezone")
+                return safe_text(col(r, idx, "agency_timezone"))
     return None
 
 
@@ -1755,7 +1758,7 @@ def load_fares(gz):
         if not r:
             continue
         try:
-            attrs[col(r, idx, "fare_id")] = (float(col(r, idx, "price")), col(r, idx, "currency_type"),
+            attrs[col(r, idx, "fare_id")] = (float(col(r, idx, "price")), safe_text(col(r, idx, "currency_type")),
                                              col(r, idx, "transfers"), col(r, idx, "transfer_duration"))
         except ValueError:
             continue
@@ -1876,11 +1879,10 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             name = safe_text(col(r, idx, "agency_name"))
             agencies[col(r, idx, "agency_id")] = name
             first_agency = first_agency or name
-            tz = tz or col(r, idx, "agency_timezone")
-            if col(r, idx, "agency_fare_url"):
-                net.fare_urls.setdefault((label, name), col(r, idx, "agency_fare_url"))
-            elif col(r, idx, "agency_url"):
-                net.fare_urls.setdefault((label, name), col(r, idx, "agency_url"))
+            tz = tz or safe_text(col(r, idx, "agency_timezone"))
+            page = safe_text(col(r, idx, "agency_fare_url") or col(r, idx, "agency_url"))   # printed, never opened
+            if page:
+                net.fare_urls.setdefault((label, name), page)
     days = [day - dt.timedelta(days=1), day, day + dt.timedelta(days=1)]
     shifts = [0, 0, 0]   # per service day, so a window across a clock change stays right
     feed_tz, run_fix = tz, None
@@ -2307,6 +2309,8 @@ def discover_feeds(box, rows=None, places=None, countries=None, refresh=False):
             continue
         if (r.get("status") or "").strip().lower() in ("deprecated", "inactive", "development"):
             continue
+        # anyone can send a row to the catalog, and these values are printed: clean them here, line breaks too
+        r = {k: safe_text(v) if isinstance(v, str) else v for k, v in r.items()}
         fid = r.get("id") or r.get("mdb_source_id") or ""
         latest = (r.get("urls.latest") or "").strip()
         direct = (r.get("urls.direct_download") or "").strip()
@@ -3404,13 +3408,13 @@ def transitous(o, d, when_local, arrive_by, tzname, region):
             continue
         first = transit[0]
         out.append({
-            "hub": first.get("from", {}).get("name"),
+            "hub": safe_text(first.get("from", {}).get("name")),
             "depart_dt": loc(legs[0]["startTime"]), "arrive_dt": loc(legs[-1]["endTime"]),
             "board_dt": loc(first["startTime"]),   # its first transit vehicle, after any walk
-            "legs": ["%s %s %s->%s %s-%s" % (lg.get("agencyName") or "", lg.get("routeShortName") or lg.get("mode"),
-                                             lg.get("from", {}).get("name"), lg.get("to", {}).get("name"),
-                                             loc(lg["startTime"]).strftime("%H:%M"),
-                                             loc(lg["endTime"]).strftime("%H:%M")) for lg in transit],
+            "legs": [safe_text("%s %s %s->%s %s-%s" % (
+                lg.get("agencyName") or "", lg.get("routeShortName") or lg.get("mode"),
+                lg.get("from", {}).get("name"), lg.get("to", {}).get("name"), loc(lg["startTime"]).strftime("%H:%M"),
+                loc(lg["endTime"]).strftime("%H:%M"))) for lg in transit],
         })
     return out, how
 
@@ -4472,8 +4476,9 @@ def plan(args):
                 sec *= factor_at(t0 + first_wait_s, ((o_lat, o_lon), (net.stop_lat[s_first], net.stop_lon[s_first])))
             ride_lead = first_wait_s + int(sec) + PLATFORM_S + safety_s
             book, dep, arr_sr = first_cut - ride_lead, first_dep, transit_only["arrive"]
-            if book < now_s - 60:   # too late to ride to this departure: use the next one it can make
-                arr_sr, legs_sr = scan.journey(s_first, now_s + ride_lead)
+            # too late to ride to this departure, or only by booking before the time asked: the next one it can make
+            if book < (now_s - 60 if arrive_by else t0):
+                arr_sr, legs_sr = scan.journey(s_first, (now_s if arrive_by else t0) + ride_lead)
                 dep = legs_sr[0]["depart"] if legs_sr else None
                 book = legs_sr[0].get("be_there_by", dep) - ride_lead if dep is not None else None
             if book is not None and c is not None:   # the ride in the traffic after booking
@@ -5509,8 +5514,13 @@ def print_timetable(regions, fid):
 
 # --------------------------------------------------------------------------- main
 
-def _num_arg(lo=None, lo_open=False, cast=float):
-    """argparse type: a number at least lo (above lo when lo_open). A copy of drive_plan's, which imports this file."""
+# the largest option values taken: far past any trip, and short of what a date or a whole number can hold
+MAX_ARG_M, MAX_ARG_MIN, MAX_ARG_H = 1000000, 1440, 48
+
+
+def _num_arg(lo=None, hi=None, lo_open=False, cast=float):
+    """argparse type: a number from lo (above lo when lo_open) to hi. A copy of drive_plan's, which imports this
+    file."""
     def check(s):
         try:
             v = cast(s)
@@ -5520,6 +5530,8 @@ def _num_arg(lo=None, lo_open=False, cast=float):
             raise argparse.ArgumentTypeError("%r is not a number" % s)
         if lo is not None and (v < lo or (lo_open and v == lo)):
             raise argparse.ArgumentTypeError("must be %s %g" % ("above" if lo_open else "at least", lo))
+        if hi is not None and v > hi:
+            raise argparse.ArgumentTypeError("must be at most %g" % hi)
         return v
     return check
 
@@ -5527,6 +5539,7 @@ def _num_arg(lo=None, lo_open=False, cast=float):
 def build_parser():
     """The command-line parser (drive_plan.py builds park-and-ride runs with it)."""
     ap = argparse.ArgumentParser(description="Find every transit hub worth taking a ride to (GTFS based).")
+    meters, minutes = _num_arg(0, MAX_ARG_M, cast=int), _num_arg(0, MAX_ARG_MIN)
     ap.add_argument("--origin", help="'lat,lon' or an address")
     ap.add_argument("--dest", help="'lat,lon' or an address")
     ap.add_argument("--depart", default="now", help="'YYYY-MM-DD HH:MM', 'HH:MM' (next occurrence) or 'now' "
@@ -5536,44 +5549,46 @@ def build_parser():
     ap.add_argument("--region", default="auto", help="region file id in references/regions, 'auto' or 'none'")
     ap.add_argument("--feed", action="append", help="extra GTFS feed: id=URL, a URL or a local zip path (repeatable)")
     ap.add_argument("--no-discover", action="store_true", help="do not auto-discover feeds when no region file fits")
-    ap.add_argument("--radius-km", type=_num_arg(0, lo_open=True), help="max ride distance to a hub (default 70%% "
+    ap.add_argument("--radius-km", type=_num_arg(0, MAX_ARG_M / 1000, lo_open=True), help="max ride distance to a hub (default 70%% "
                     "of the trip, at most 40 km; rail stations count up to 1.3 times that)")
-    ap.add_argument("--dest-walk-m", type=int, default=1500, help="max walk from last stop to destination")
-    ap.add_argument("--origin-walk-m", type=int, default=1200, help="max walk to a stop for the transit-only baseline")
-    ap.add_argument("--footpath-m", type=_num_arg(0, cast=int), default=400, help="max walk between stops when "
+    ap.add_argument("--dest-walk-m", type=meters, default=1500, help="max walk from last stop to destination")
+    ap.add_argument("--origin-walk-m", type=meters, default=1200, help="max walk to a stop for the transit-only "
+                    "baseline")
+    ap.add_argument("--footpath-m", type=meters, default=400, help="max walk between stops when "
                     "transferring (0: none, only the feed's transfers.txt pairs)")
-    ap.add_argument("--min-change-min", type=float, default=2.0, help="min time for any transfer (same stop or a "
+    ap.add_argument("--min-change-min", type=minutes, default=2.0, help="min time for any transfer (same stop or a "
                     "short walk)")
-    ap.add_argument("--pickup-wait-min", type=_num_arg(0), help="minutes from booking to pickup (default from "
+    ap.add_argument("--pickup-wait-min", type=minutes, help="minutes from booking to pickup (default from "
                     "region, else 6)")
-    ap.add_argument("--safety-min", type=float, help="spare minutes planned at the hub, at the first "
+    ap.add_argument("--safety-min", type=minutes, help="spare minutes planned at the hub, at the first "
                     "stop of transit only, and before an arrive-by deadline; tighter connections show as STRETCH "
                     "(default 3; 5 with --access car, as drive_plan.py)")
-    ap.add_argument("--min-gain-min", type=float, default=10.0, help="hide ride options that gain less than this "
-                    "over transit only")
+    ap.add_argument("--min-gain-min", type=_num_arg(-MAX_ARG_MIN, MAX_ARG_MIN), default=10.0,
+                    help="hide ride options that gain less than this over transit only")
     ap.add_argument("--payment", choices=["card", "contactless", "cash"], default="card",
                     help="fare basis: card (a transit fare card such as PRESTO, or one in a phone wallet), "
                          "contactless (a bank credit/debit tap; some agencies charge it the cash fare) or cash")
-    ap.add_argument("--max-hours", type=float, help="search window length (default 4 h; longer trips get a window "
-                    "sized to the drive, up to %g h)" % MAX_WINDOW_H)
+    ap.add_argument("--max-hours", type=_num_arg(0, MAX_ARG_H, lo_open=True), help="search window length (default 4 h; "
+                    "longer trips get a window sized to the drive, up to %g h; at most %g)" % (MAX_WINDOW_H, MAX_ARG_H))
     ap.add_argument("--final-ride", choices=["auto", "on", "off"], default="auto", help="also plan transit to a stop "
                     "short of the destination plus a ride for the rest (auto: trips of %d km or more, or when no "
                     "stop is near the destination)" % (FINAL_RIDE_MIN_M / 1000))
     ap.add_argument("--routing", choices=["auto", "osrm", "estimate"], default="auto")
     ap.add_argument("--osrm-url", default=osrm_bases()[0], help="OSRM server for ride times (default: the first of "
                     "TRIP_PLANNER_OSRM_URL, else the non-commercial demo server router.project-osrm.org)")
-    ap.add_argument("--traffic-factor", type=float, help="multiplier on OSRM free-flow times (default by time of day "
-                    "and area: typical traffic for a ride, the planning allowance for --access car)")
-    ap.add_argument("--min-saving", type=float, help="hide hubs whose ride + fare (car mode: the drive) saves less "
+    ap.add_argument("--traffic-factor", type=_num_arg(0, 100, lo_open=True), help="multiplier on OSRM free-flow "
+                    "times (default by time of day and area: typical traffic for a ride, the planning allowance for "
+                    "--access car)")
+    ap.add_argument("--min-saving", type=_num_arg(), help="hide hubs whose ride + fare (car mode: the drive) saves less "
                     "than this vs going all the way (default 20%% of the full ride; 0 for --access car; in ride mode "
                     "at 0 or below, a dearer hub shows only if faster)")
     ap.add_argument("--crosscheck", action="store_true", help="also ask the Transitous router (transit only "
                     "from the origin, and from each of the top hubs) as a second opinion")
-    ap.add_argument("--top", type=int, default=8, help="how many options to print in total")
+    ap.add_argument("--top", type=_num_arg(0, cast=int), default=8, help="how many options to print in total")
     ap.add_argument("--all", action="store_true", help="also list every hub with service")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--refresh", action="store_true", help="re-download feeds and the feed catalog even if cached")
-    ap.add_argument("--max-age-hours", type=float, default=72.0, help="re-download cached feeds older than this")
+    ap.add_argument("--max-age-hours", type=_num_arg(0), default=72.0, help="re-download cached feeds older than this")
     ap.add_argument("--discover", action="store_true", help="list GTFS feeds covering the trip area, then exit")
     ap.add_argument("--allow-street-match", action="store_true", help="plan even when an address with a house "
                     "number only matched the street (the point can be kilometres off)")
@@ -5583,11 +5598,11 @@ def build_parser():
                     "('list' lists them), then exit; works offline")
     ap.add_argument("--access", choices=["ride", "car"], default="ride", help="how you reach the hub: ride (Uber, "
                     "Lyft, taxi) or car (drive your own car and park; only hubs with parking count)")
-    ap.add_argument("--car-cost-per-km", type=float, default=0.17, help="car mode: running cost per km (default "
+    ap.add_argument("--car-cost-per-km", type=_num_arg(0), default=0.17, help="car mode: running cost per km (default "
                     "0.17: fuel about 0.14 + wear 0.03)")
-    ap.add_argument("--park-min", type=float, default=4.0, help="car mode: minutes to park and walk to the platform")
-    ap.add_argument("--stay-hours", type=float, default=4.0, help="car mode: hours the car stays at the hub, to price "
-                    "paid hub parking")
+    ap.add_argument("--park-min", type=minutes, default=4.0, help="car mode: minutes to park and walk to the platform")
+    ap.add_argument("--stay-hours", type=_num_arg(0), default=4.0, help="car mode: hours the car stays at the hub, to "
+                    "price paid hub parking")
     return ap
 
 
@@ -5644,6 +5659,8 @@ def _main(argv=None):
         return 0
     if not args.dest:
         ap.error("--dest is required unless --discover")
+    if args.arrive_by and args.depart not in (None, "", "now"):   # never plan on one of them and drop the other
+        raise SystemExit("give --depart or --arrive-by, not both")
     res = plan(args)
     if args.json:
         print(json.dumps(res, indent=2, default=str))

@@ -11,7 +11,7 @@ Trips beyond the GTHA (Lake Huron, Georgian Bay, Muskoka, Kingston, Niagara and 
 ## Contents
 1. Car-reachable GO hubs (weekday and weekend service)
 2. On-demand services (not in any GTHA timetable feed)
-3. Fares, transfers and ride-hail prices (with a GO fare table)
+3. Fares, transfers and ride-hail prices (with a GO fare table; Pearson pickups, event nights)
 4. Service-pattern pitfalls
 5. Live times and official planners
 6. Feed gaps and quirks
@@ -127,16 +127,76 @@ paid: a free transfer never restarts it.
   20:00; that is a service pattern, not a fare limit.)
 - **UP Express** is not in One Fare: UP and GO are separate fares.
 
-**Ride-hail prices.** `gtha.json` uses Uber's Ontario rate card (Toronto region = Toronto, Halton,
-Peel) plus 13% HST with no uplift. A one-off check on 2026-10-10 against Uber's own UberX one-month
-averages on 12 GTA routes found Uber's averages 1.02x our estimates on average, individual routes 0.90x
-to 1.19x. That route list is not published in this repo, so the figures are a record, not a tested
-bound; a test pins two Milton routes (to Trafalgar 407 and to Square One) within $1. The ranking
-treats ride + fare totals within 5% of the ride-all cost (at least $1) as equal. Off-peak quotes are
-usually at or a little below the estimate, Wait & Save 10 to 25% lower, surge higher. Trips that start
-in one region and end in another (for example Halton to Hamilton or Guelph) add about $0.35/km; the script
-applies this, and prices Hamilton and Guelph pickups on their own regional cards (from `ontario.json`).
-Airport pickups use different rates, which the script does not model.
+**Ride-hail prices.** `gtha.json` uses the last Uber Ontario rate card found (2024-02-22; Toronto region =
+Toronto, Halton, Peel) plus 13% HST with no uplift. Uber has set each fare upfront since, so the result is
+an estimate, not a price list. Checked on 2027-01-01 against Uber's own UberX one-month averages on 13 GTA
+routes: at the median 1.02x the estimate, single routes 0.87x to 1.24x, the five routes of 20 to 25 km all
+above it (1.08x to 1.24x). The routes are not a planned sample and the list is not in this repo, so the
+figures are a record, not a tested bound; a test pins two Milton routes (to Trafalgar 407 and to Square One)
+within $1. The ranking treats ride + fare totals within 5% of the ride-all cost (at least $1) as equal.
+Surge comes on top. Trips that start in one region and end in another (for example Halton to Hamilton or
+Guelph) add about $0.35/km; the script applies this, and prices Hamilton and Guelph pickups on their own
+regional cards (from `ontario.json`).
+
+- **Wait & Save** (Uber: cheaper, with a longer wait) averaged 11 to 29% less than UberX on those 13 routes
+  and 4 to 16% less on 19 routes from or to Pearson (read 2027-01-01). It is printed as a range on the
+  ride-all line only, since a longer wait can miss the train at a hub, and only for rides up to 90 km, about the
+  longest measured. Lyft's version was not measured.
+- **407 tolls** are not in the estimate, but they are in the price an app shows when the route it plans has one,
+  sometimes with a toll for the driver's way back (Uber's and Lyft's help pages; neither names the 407). So never
+  add a toll to an app's quote. When the fastest route uses the 407, the `TOLL` line gives the toll a car with a
+  transponder would pay, plus 13% for HST. If an app's price is far above the estimate, this is one likely reason.
+
+**Pickups at Toronto Pearson** (Uber's Ontario terms of 2026-11-20 and the airport's pages, read 2027-01-01)
+
+- **The fee.** Uber adds $5.67 to a ride that starts at Pearson and $5.03 to one that ends there, plus HST
+  ($6.41 and $5.68). The script includes it and says so on the `PICKUP` or `DROP-OFF` line. Uber Black and
+  Black SUV pay $17.25 on pickup instead. Lyft and Hopp publish no current amount, so their prices here use
+  Uber's. The airport's $17.76 fee is another one, for pre-booked taxis and limos.
+- **Real prices run higher still.** With the fee included, Uber's averages were 11% above the estimate from
+  Pearson at the median (14 routes, 2 to 36% above) and 15% above it to Pearson (7 routes, 2% below to 41%
+  above). The 407 explains some of the highest; the rest is not explained, so the script adds nothing for it.
+  Get quotes.
+- **Plan from the terminal,** not from the middle of the airfield: Terminal 1 is `43.67964,-79.61216`,
+  Terminal 3 is `43.68497,-79.62272`.
+- **UP Express, GO and FlixBus leave from Terminal 1.** From Terminal 3, take the free Terminal Link train (24
+  hours) to Terminal 1. Plans count a walk of about 1 km there and name the train beside it. TTC buses stop at
+  both terminals. MiWay 7 and Brampton 115 stop at Terminal 1 and on Airport Rd at American Dr, about 500 m from
+  Terminal 3.
+- **A pickup point off airport land** should not carry the fee (the apps publish no map of their airport zone;
+  the script uses the mapped airfield). Have the user set the pickup there in both apps and compare it with the
+  terminal before walking, then order once they are there. Riders' reports range from a large saving to none,
+  so never promise one.
+  - From Terminal 3: the Four Points hotel, 6257 Airport Rd, about 8 minutes on foot from Arrivals door A and
+    up to 11 from the far doors. Leave by the pedestrian exit to Airport Rd past the shuttle and limo lots,
+    and cross at the traffic signals. Lighting and snow clearing were not checked.
+  - From Terminal 1: do not walk out. Take the free Terminal Link train (24 hours) to Terminal 3 first, then
+    the same walk: about 25 minutes in all (our estimate, not timed).
+  - The Sheraton Gateway at Terminal 3 is on airport land: a pickup there is priced with the fee.
+  - Viscount station (also on the Terminal Link) and the Alt Hotel: reports conflict on whether the fee
+    applies there. The script adds none, so go by the app's quote.
+  - Going to the airport, the same works the other way: compare a drop-off at the Four Points, and the walk to
+    Terminal 3, with one at the terminal ($5.68 of fee).
+- **Taxis and limos** charge a flat rate by destination, taxes included, with no surge: about $70 to most
+  downtown Toronto addresses by taxi (a third party's reading of the airport's estimator, 2026-11-10), limos
+  about 10% more. Add $15 once for 5 or more passengers, 4 or more checked bags or an oversize item, and $15
+  for each extra drop-off on the way. Uber averaged about $45 to Toronto in the month before 2027-01-01, so
+  a taxi wins only when the apps are well above normal. The rates are for trips from the airport; look the
+  address up at https://www.torontopearson.com/en/transportation-and-parking/taxis-and-limos
+
+**Billy Bishop airport:** pickups are at the curb beside Little Norway Park. No ride-hail fee was found, but
+Uber's average from there into Toronto was $25 against our $16: expect more than the estimate.
+
+**Event nights** (the venues' pages, undated, read 2027-01-01: check them again for the 2027 season). Apps
+charge more when an event lets out, and nobody publishes by how much; the estimate has no surge in it.
+
+- **Rogers Stadium** (Downsview): pickup and drop-off only at 81 YZD Lane (400 m from the gates) or 590 Wilson
+  Ave (900 m). A free TTC shuttle runs to Wilson Station until 1 hour after the show.
+- **RBC Amphitheatre** (Ontario Place): the rideshare area is a short walk east of the main gates; after the
+  show cars reach it from Lake Shore at Newfoundland Rd / Ontario Place Blvd. Stopping on Lake Shore is banned
+  and was ticketed in 2025. Exhibition GO is the other way out.
+- **Rogers Centre:** pickup and drop-off zones near Gate 7 and at the Marriott roundabout by Gate 13, set up
+  for the accessible entrance.
 
 ## 4. Service-pattern pitfalls
 

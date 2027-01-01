@@ -25,7 +25,7 @@ python3 scripts/drive_plan.py --origin "ORIGIN" --dest "DESTINATION" --depart "Y
 | `--stay-hours N`, `--leave-at HH:MM` | how long the car is parked (default 2 h), or when you leave (on the trip day); prices parking and times the return |
 | `--round-trip` | also prices the drive back after the stay (407 direction and time band change the toll) |
 | `--transponder` | you have a 407 ETR transponder (default: you do not, so camera charges apply) |
-| `--407-this-month` | no transponder, but you already drive the 407 this month, so the $5 account fee is not added |
+| `--407-this-month` | no transponder, but you already drive the 407 this month, so the $5.10 account fee is not added |
 | `--value-of-time 30` | $ per hour of your time, used for the one recommendation (default $30) |
 | `--car "2022 Toyota Corolla"` | your car's official NRCan rating (gas, hybrid, plug-in or electric; premium and diesel priced as such); works offline from a bundled index of recent model years |
 | `--save-car`, `--forget-car`, `--no-saved-car` | keep the car for later runs, delete it, or ignore it once. The file is `%APPDATA%/trip-planner/car.json` on Windows and `~/.config/trip-planner/car.json` elsewhere; `TRIP_PLANNER_CONFIG` overrides it (a path ending in `.json` is the file, anything else a folder). Printed paths show the home folder as `~` |
@@ -177,13 +177,16 @@ only if TomTom's fastest route uses it; run again with `--provider valhalla` to 
 trade-off. On border trips the comparison route only discourages tolls, so it keeps the bridge, and
 it is labelled "without 407".
 
-**407 ETR.** Prices come from the official 2026 light-vehicle rate chart (12 zones, eastbound and
-westbound, 8 weekday and 4 weekend time bands, effective 2026-01-01):
+**407 ETR.** Prices come from the official light-vehicle rate charts for 2026 and 2027 (12 zones, eastbound
+and westbound, 4 weekend time bands, and 8 weekday bands in 2026, 9 in 2027). A trip is priced with the chart
+in force on its date:
 
 - **Time band:** the whole trip is priced at the band of the entry time.
-- **Charges:** $1 trip toll charge on every trip; without a transponder, a $5.30 camera charge per
-  trip, plus a $5 account fee in any month with a trip.
-- **Holidays:** Ontario statutory holidays are priced as weekends.
+- **Charges:** $1 trip toll charge on every trip; without a transponder, a $5.40 camera charge per trip, plus
+  a $5.10 account fee in any month with a trip (2026: $5.30 and $5).
+- **Holidays:** Ontario statutory holidays are priced as weekends. 407 ETR publishes no dated list that we
+  found. In 2027 Christmas is a Saturday and Boxing Day a Sunday; Monday 27 and Tuesday 28 December are
+  priced here as weekdays (unconfirmed).
 - **Toll-free roads:** the provincial 407 East (Brock Rd to Hwy 35/115) has been free since
   2025-06-01, and Hwys 412 and 418 since 2022. An engine's old toll flag on one of these roads (named,
   east of Brock Rd) is ignored, not shown as an unpriced toll; an unnamed toll piece is still flagged.
@@ -194,7 +197,7 @@ westbound, 8 weekday and 4 weekend time bands, effective 2026-01-01):
 - **Accuracy:** an estimate from the rate chart. A 1 km error at an end is about $1 at peak rates.
   407 ETR's own calculator needs reCAPTCHA, so it is never called and these prices are not
   checked against it.
-- **Later years:** dates after the 2026 rate year get a note.
+- **Later years:** dates after 2027, the newest chart in the file, get a note.
 
 **Border crossings.** Car tolls by direction are in `driving/tolls.json`: Peace, Rainbow, Whirlpool,
 Lewiston-Queenston, Ambassador, Gordie Howe, the Detroit-Windsor Tunnel, Blue Water, Thousand Islands
@@ -493,7 +496,7 @@ Meanwhile, do the rest by hand and say it is manual:
   `avoid=tolls`, and ask them for the typical time range it shows; use the top of the range for a
   deadline, plus parking and walking. Never fetch Google Maps pages yourself.
 - **407 toll:** use the zone table in `driving/tolls.json` (entry-time band, cents per km per zone,
-  +$1, +$5.30 without a transponder), or send the user to 407etr.com's calculator.
+  +$1, +$5.40 without a transponder in 2027), or send the user to 407etr.com's calculator.
 - **Parking:** read the destination's entry in `driving/parking-places-*.json` (rates, season, free
   lots, reservations). Otherwise use the city's parking page, or Green P's app in Toronto.
 - **Charging:** use the NRCan station locator or the car's own planner, with the energy rule above.

@@ -47,7 +47,8 @@ is more than six months old.
 
 ## 3. Ride-hail and taxis outside the GTA
 
-- **Rate regions (Uber Ontario addendum 2024-02-22).** The script prices a ride by where it starts:
+- **Rate regions (Uber Ontario addendum 2024-02-22, the last one found with a rate card; city and airport fees
+  from the terms of 2026-11-20).** The script prices a ride by where it starts:
   Toronto region (GTA plus Simcoe, Grey, Dufferin, Kawartha Lakes: Barrie, Collingwood, Blue Mountain,
   Owen Sound), Hamilton, Kitchener-Waterloo (with Guelph, Brantford, Oxford), London (Middlesex, Elgin,
   Lambton incl. Grand Bend and Sarnia), Niagara, Kingston, Ottawa, Windsor. **A ride that starts in one
@@ -61,6 +62,26 @@ is more than six months old.
   publish no rates) where Uber does not operate, and says so. The destination's ride area in `ontario.json` lists local taxis with phone numbers.
 - **Getting back** is the hard part in sparse areas: book the return ride ahead (Uber Reserve or a taxi)
   before leaving the gateway town.
+- **Airports** (Uber's terms of 2026-11-20 and the airports' pages, read 2027-01-01). Uber adds a fee for a
+  pickup and for a drop-off, plus HST. The script includes it. Lyft publishes no amount, so its prices here use
+  Uber's. Another airport may have a fee the estimate leaves out.
+  - **Toronto Pearson:** `gtha.md` section 3.
+  - **Ottawa (YOW):** $4.92 pickup, $3.25 drop-off until 2027-11-14 (Uber Electric: $4.39 and $2.75). Rides from
+    there also have a higher minimum fare ($9.67 instead of $6.00, from the 2024 rate card), which a hop to an
+    airport hotel pays. Meet the car on Level 1 at pillars 12 and 13, the curb furthest from the terminal; no
+    pickups on Level 3. By transit: O-Train Line 4 to South Keys, from about 06:15 on weekdays, 07:00 on
+    Saturdays and 08:00 on Sundays, to about midnight, or bus 105, 24 hours a day every 30 minutes (by day to
+    St-Laurent Station, at night to Rideau Station).
+  - **Hamilton (YHM):** $3.00 each way. Meet the car at the west end of the terminal sidewalk, after the taxi
+    zone.
+  - **London (YXU):** $3.50 each way. Meet the car outside the arrivals door, at the north end of the sidewalk.
+- **Ottawa to Gatineau:** Uber adds $5.00 plus tax to a ride that starts in the Ottawa region and ends in
+  Gatineau, and nothing on the way back. The script includes it.
+- **Into the US:** plan a ride to the crossing, not across it. Lyft says it does not support crossing borders.
+  Uber may offer Windsor to Detroit, but no Uber rule was found for any Ontario crossing. From Windsor, the Linq
+  tunnel bus leaves 300 Chatham St W about every 2 hours from 06:00 to 23:00 ($15 one way, card only; confirm the
+  times). At Niagara Falls, walk over the Rainbow Bridge ($1.25 by tap, charged only toward the US). Everyone
+  needs a passport or another accepted travel document.
 
 ## 4. Holidays
 
@@ -208,7 +229,8 @@ dates (`except`).
 - **Last mile:**
   - LTC has GTFS (mdb-2). It runs a holiday (Sunday-type) schedule on stat holidays, but the GTFS does not encode them.
   - MCC Route 3 to St. Thomas runs Mon-Sat, $5. It leaves Victoria Hospital (LTC 189) at 06:26, 09:15, 15:26 and 18:14, and White Oaks Mall 12 min later.
-- **Ride-hail and taxis:** Uber and Lyft yes, 24/7. Downtown to Masonville or Western is about $13-15.
+- **Ride-hail and taxis:** Uber and Lyft yes, 24/7. Downtown to Masonville or Western is about $13-15. Airport
+  fee and pickup point: section 3.
 - **Pitfalls:**
   - Intercity coaches use Western University, not downtown.
   - LTC GTFS shows Thanksgiving 2026-10-12 as a normal weekday, but LTC runs its holiday schedule.
@@ -877,7 +899,9 @@ dates (`except`).
   - FlixBus (GTFS).
   - Megabus 2730 from Union: Wed at 06:15, 12:30 and 17:00; up to 5 a day on weekends. It takes about 5 h 35 min to 5 h 50 min and costs CA$29.99 to 49.99. Some trips also start at Pearson Viscount Station.
 - **Last mile:** OC Transpo (GTFS). O-Train Line 1 runs from Tremblay station, next to VIA.
-- **Ride-hail and taxis:** Uber yes (about CA$15 from VIA to downtown). Taxis are plentiful.
+- **Ride-hail and taxis:** Uber yes (about CA$15 from VIA to downtown). Taxis are plentiful. Airport fee and
+  pickup point, and the extra $5 to Gatineau: section 3. At the Canadian Tire Centre, taxis and Uber pick up at
+  Gate 1.
 - **Pitfalls:** OC Transpo's feed window is short (to about 2026-11-09), so refresh it. VIA's Corridor timetable changes on 2026-10-25 and the GTFS lags.
 - **Sources:**
   - https://ca.megabus.com/

@@ -24,8 +24,11 @@ drives, follow the manual method in `driving.md` instead.
    far longer than the others (detours via a downtown terminal). With no tool that can call it, give
    the user the prefilled URL to open, or skip it and say so. Keep the attribution link to
    https://transitous.org/sources/ when you quote it.
-4. **Price each ride** from `ride_pricing` in the region JSON (base + per km + per min + booking fee,
-   then tax; `sources.md` section 4 has the method, and a generic rate where no region file exists).
+4. **Price each ride** from `ride_pricing` in the region JSON (base + per km + per min + booking fee, at least
+   the minimum fare, times `uplift` if the card has one; then the city's `trip_fee`; then the pickup or drop-off
+   fee of an airport listed in `ride_fee_places`, which can also set its own `pickup_min_fare`, or of a zone in the
+   card's own `fee_places`, such as Gatineau from Ottawa; then tax. `sources.md` section 4 has the method, and a
+   generic rate where no region file exists).
    Take ride times from the keyless OSRM route endpoint in `sources.md` section 3 when your tool can
    call it, and label them free-flow (no traffic). Otherwise give the user a Google Maps driving link to
    read the time themselves; never fetch Google Maps pages yourself. Label the prices manual estimates,

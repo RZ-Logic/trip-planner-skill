@@ -1192,6 +1192,15 @@ def pricing_regions(regions, lat, lon, country=None):
     return [r for r in regions if r.get("ride_pricing_areas") and region_claims(r, lat, lon, country)]
 
 
+def merged_fee_places(regions):
+    """The `ride_fee_places` of several region files, each place once (the first file that has it)."""
+    seen = {}
+    for r in regions:
+        for p in r.get("ride_fee_places") or []:
+            seen.setdefault(p["name"], p)
+    return list(seen.values())
+
+
 def merge_regions(home, extra, d_lat=None, d_lon=None, pricing_from=()):
     """One region view for the trip: home's time zone, rate card and pickup wait; feeds, fares and
     transfer rules from all of them (home first); the destination's rate card for a final ride. Rate
@@ -1206,6 +1215,7 @@ def merge_regions(home, extra, d_lat=None, d_lon=None, pricing_from=()):
         for key in ("ride_pricing_areas", "ride_pricing_outside", "taxi_pricing_default"):
             if not view.get(key):
                 view[key] = next((r[key] for r in pricing_from if r.get(key)), None)
+        view["ride_fee_places"] = merged_fee_places([home] + list(pricing_from))
         return view
     view = dict(home)
     view["id"] = "+".join(r["id"] for r in [home] + extra)
@@ -1241,6 +1251,7 @@ def merge_regions(home, extra, d_lat=None, d_lon=None, pricing_from=()):
     view["ride_areas"] = [a for r in [home] + extra for a in r.get("ride_areas") or []]
     for key in ("ride_pricing_areas", "ride_pricing_outside", "taxi_pricing_default"):
         view[key] = next((r[key] for r in [home] + extra + list(pricing_from) if r.get(key)), None)
+    view["ride_fee_places"] = merged_fee_places([home] + extra + list(pricing_from))
     dest_regions = [r for r in [home] + extra
                     if d_lat is not None and r.get("bbox") and in_bbox(d_lat, d_lon, r["bbox"])]
     dest_regions.sort(key=lambda r: (bool(r.get("intercity")), _bbox_area(r["bbox"])))
@@ -2975,50 +2986,119 @@ def osrm_table(base, origin, points, to_origin=False):
     return out
 
 
+def in_outline(lat, lon, outline):
+    """True when a point is inside the polygon [[lat, lon], ...] (ray casting; the last point joins the first)."""
+    inside, (y1, x1) = False, outline[-1]
+    for y2, x2 in outline:
+        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
+            inside = not inside
+        y1, x1 = y2, x2
+    return inside
+
+
+def fee_place_at(places, lat, lon):
+    """The place (an entry of a region file's `ride_fee_places`, such as an airport) whose outline holds a point,
+    or None."""
+    return next((p for p in places or [] if in_outline(lat, lon, p["outline"])), None)
+
+
+AT_TERMINAL_M = 500          # a point on an airport's land this close to a terminal is taken as being at it
+WALK_OFF_MIN_RIDE_M = 1000   # no pickup point a walk away is offered for a ride shorter than this from there
+
+
+def off_terminal(place, lat, lon):
+    """The terminals of an airport when a point on its land is not at one of them (geocoders put an airport's name in
+    the middle of the airfield), else []."""
+    terminals = (place or {}).get("terminals") or []
+    near = terminals and min(haversine_m(lat, lon, t["lat"], t["lon"]) for t in terminals) <= AT_TERMINAL_M
+    return [] if near else terminals
+
+
+def with_fee_places(pricing, region):
+    """A rate card with every place it has to check for a fee: its own (a zone surcharge that only rides on this card
+    pay), then the region's airports."""
+    return dict(pricing, fee_places=(pricing.get("fee_places") or []) + ((region or {}).get("ride_fee_places") or []))
+
+
+def place_fees(places, ends):
+    """What ride-hail apps add for where a ride starts and where it ends, before tax: (pickup, drop-off). A flat zone
+    surcharge (`instead_of_out_of_area`) is for rides that come in from outside the zone.
+    ends: ((lat, lon) pickup, drop-off), or None."""
+    if not places or not ends:
+        return 0.0, 0.0
+    start, end = fee_place_at(places, *ends[0]), fee_place_at(places, *ends[1])
+    within = end is not None and end is start and end.get("instead_of_out_of_area")
+    fees = [((p or {}).get("ride_fees") or {}).get(key) for p, key in ((start, "pickup"), (end, "drop_off"))]
+    return float(fees[0] or 0.0), 0.0 if within else float(fees[1] or 0.0)
+
+
+def ride_toll_407(origin, dest, start, tz, region, warnings, bases, estimated=False):
+    """The 407 ETR toll on the fastest route of a ride (drive_route.ride_toll_407), or None. Ride-hail apps include
+    road tolls in their price, and the rate card has none. bases: the OSRM servers to ask. estimated: no server timed
+    the ride, so none is asked for its route either, and a ride that could use the 407 gets the warning."""
+    sys.modules.setdefault("trip_hubs", sys.modules[__name__])   # run as a script, this file is __main__: share it
+    try:
+        import drive_route
+        if not estimated:
+            return drive_route.ride_toll_407(origin, dest, start, {"tz": tz, "region": region, "osrm_bases": bases})
+        if not drive_route.ride_may_use_407(origin, dest):
+            return None
+        why = "driving times are estimates"
+    except Exception as e:  # noqa: BLE001
+        why = e
+    warnings.append("could not check whether the ride's route uses the 407 ETR (%s): if it does, the app's price "
+                    "includes a toll that the estimate here leaves out" % why)
+    return None
+
+
 def ride_cost(pricing, km, seconds, ends=None):
-    """Rate card -> rider estimate: (base + km + min + booking fee + trip fee) x (1 + tax) x upfront uplift.
-    `booking_fee_tiers` is a list of [max_km, fee] pairs (last one wins beyond the table). With `ends`
-    ((lat, lon) pickup, drop-off) and service-area boxes (`service_areas`, or one `service_area`), a ride
-    that starts inside them and ends outside adds `out_of_area_per_km` for the whole distance (Uber's
-    out-of-region surcharge in Ontario)."""
+    """Rate card -> rider estimate: (fare x upfront uplift + flat fees) x (1 + tax).
+    fare: base + km + min + booking fee (`booking_fee_tiers` is a list of [max_km, fee] pairs, the last one wins
+    beyond the table), at least the minimum fare. With `ends` ((lat, lon) pickup, drop-off) and service-area boxes
+    (`service_areas`, or one `service_area`), a ride that starts inside them and ends outside adds
+    `out_of_area_per_km` for the whole distance (Uber's out-of-region surcharge in Ontario).
+    A place can have a higher minimum for the rides that start there (`pickup_min_fare`).
+    flat fees: the per-trip city fee, and what `fee_places` add for a pickup or a drop-off there (an airport's fee).
+    They are fixed amounts on top of the fare, so neither the minimum fare nor the uplift changes them."""
     p = pricing
+    places = p.get("fee_places")
+    start = (fee_place_at(places, *ends[0]) if ends else None) or {}
     fee = p.get("booking_fee", 0.0)
     for max_km, tier_fee in p.get("booking_fee_tiers") or []:
         fee = tier_fee
         if km < max_km:
             break
-    c = max(p.get("min_fare", 0.0),
-            p["base"] + p["per_km"] * km + p["per_min"] * seconds / 60.0 + fee + p.get("trip_fee", 0.0))
+    c = max(p.get("min_fare", 0.0), start.get("pickup_min_fare", 0.0),
+            p["base"] + p["per_km"] * km + p["per_min"] * seconds / 60.0 + fee)
     areas = p.get("service_areas") or ([p["service_area"]] if p.get("service_area") else [])
     if ends and areas and p.get("out_of_area_per_km"):
         inside = [any(in_bbox(pt[0], pt[1], b) for b in areas) for pt in ends]
-        if inside[0] and not inside[1]:
+        if inside[0] and not inside[1] and not (fee_place_at(places, *ends[1]) or {}).get("instead_of_out_of_area"):
             c += p["out_of_area_per_km"] * km
-    return c * (1.0 + p.get("tax", 0.0)) * p.get("uplift", 1.0)
+    flat = p.get("trip_fee", 0.0) + sum(place_fees(places, ends))
+    return (c * p.get("uplift", 1.0) + flat) * (1.0 + p.get("tax", 0.0))
 
 
 def pricing_at(region, lat, lon, fallback, country=None):
     """The rate card for a ride picked up at (lat, lon): the first of the region's ride_pricing_areas whose
     boxes hold the point (its boxes become the service area for the out-of-area surcharge), else the
     region's card for places with no published rate (ride_pricing_outside), else `fallback`. A point known
-    to be in another country than the region file's gets `fallback` (Windsor's rate box holds Detroit)."""
+    to be in another country than the region file's gets `fallback` (Windsor's rate box holds Detroit). A card takes
+    what it does not set (currency, tax) from `fallback`, but not the amounts that belong to the fallback's own area."""
     if country and (region or {}).get("country") and country != region["country"]:
         return fallback
+    base = {k: v for k, v in fallback.items()
+            if k not in ("service_areas", "service_area", "trip_fee", "fee_places", "wait_save")}
     for a in (region or {}).get("ride_pricing_areas") or []:
         if any(in_bbox(lat, lon, b) for b in a["boxes"]):
-            p = dict(fallback)
-            p.update(a["pricing"])
+            p = dict(base, **a["pricing"])
             p["service_areas"] = a["boxes"]
             p["label"] = a["pricing"].get("label") or a["name"]
             p["source"] = a["pricing"].get("source") or (region.get("ride_pricing_areas_source") or p.get("source", ""))
             return p
     out = (region or {}).get("ride_pricing_outside")
     if out and (region or {}).get("ride_pricing_areas"):
-        p = dict(fallback)
-        p.update(out)
-        p.pop("service_areas", None)
-        p.pop("service_area", None)
-        return p
+        return dict(base, **out)
     return fallback
 
 
@@ -3764,6 +3844,7 @@ def plan(args):
                               "region files' country")
     else:
         pricing = pricing_at(region, o_lat, o_lon, pricing)   # the first ride is priced where it starts
+    pricing = with_fee_places(pricing, region)
     wait_s = int((args.pickup_wait_min if args.pickup_wait_min is not None
                   else (region or {}).get("pickup_wait_min", 6)) * 60)
     # --access car: drive your own car to the hub (no pickup wait; park and walk to the platform instead)
@@ -3944,7 +4025,7 @@ def plan(args):
                 if w <= FINAL_RIDE_WALK_M:
                     eg[st] = walk_s(w) + lead_e
             e["scan"] = ProfileScan(net, eg, foot, min_change_s, change_at)
-            ep = pricing_at(region, e["lat"], e["lon"], fpricing, country=d_cc)
+            ep = with_fee_places(pricing_at(region, e["lat"], e["lon"], fpricing, country=d_cc), region)
             if (area or {}).get("uber") == "no" and taxi_pricing(region, area):
                 ep = taxi_pricing(region, area)   # no ride-hail at the destination: a local taxi
             e["pricing_label"], e["pricing"] = ep.get("label", ""), ep
@@ -4100,7 +4181,19 @@ def plan(args):
     ride_all.pop("free_s")
     ride_all["cost"] = (ride_all["ride_km"] * cpk if car else
                         ride_cost(pricing, ride_all["ride_km"], ride_all["ride_s"], ((o_lat, o_lon), (d_lat, d_lon))))
+    ws = None if car else pricing.get("wait_save")
+    # a longer wait for a cheaper ride: on offer for the whole trip, not for a ride that has to meet a vehicle
+    if ws and ride_all["ride_km"] <= ws.get("max_km", INF):
+        airport = any((fee_place_at(pricing.get("fee_places"), *pt) or {}).get("airport") for pt in od_ends)
+        share = (ws.get("airport_range") if airport else None) or ws["range"]
+        ride_all["wait_save"] = [round(ride_all["cost"] * x, 2) for x in share]
     ride_all["arrive"] = t0 + first_wait_s + ride_all["ride_s"]
+    if not car:
+        leave = (target - ride_all["ride_s"]) if arrive_by else (t0 + first_wait_s)
+        toll = ride_toll_407((o_lat, o_lon), (d_lat, d_lon), day0 + dt.timedelta(seconds=int(leave)), tzname, region,
+                             warnings, osrm_chain(args.osrm_url), ride_all["source"] == "estimate")
+        if toll:
+            ride_all["toll_407"] = dict(toll, cost=round(toll["toll"] * (1.0 + pricing.get("tax", 0.0)), 2))
     min_save = (0.0 if car else 0.2 * ride_all["cost"]) if args.min_saving is None else args.min_saving
     gain_s = int(args.min_gain_min * 60)
     flat_fares = (region or {}).get("flat_fares")
@@ -4112,6 +4205,24 @@ def plan(args):
                                                    transfer_rules, day)
         o["transit_fare"], o["fare_currency"], o["fare_parts"], o["fare_complete"] = total, cur, parts, complete
         return o
+
+    def terminal_train(a, b):
+        """What runs between the terminals of an airport (`between_terminals`), when a walk from a to b in the plan
+        joins two of them; None anywhere else."""
+        places = (region or {}).get("ride_fee_places")
+        place = fee_place_at(places, *a) or {}
+        if not (place.get("between_terminals") and place.get("terminals")) or fee_place_at(places, *b) is not place:
+            return None
+        ends = [min(place["terminals"], key=lambda t: haversine_m(p[0], p[1], t["lat"], t["lon"])) for p in (a, b)]
+        return place["between_terminals"] if ends[0] is not ends[1] else None
+
+    def name_last_train(legs):
+        """The walk to the door says so when it joins two terminals (see terminal_train)."""
+        if len(legs) > 1 and legs[-1]["type"] == "walk" and "to_idx" in legs[-2]:
+            s = legs[-2]["to_idx"]
+            train = terminal_train((net.stop_lat[s], net.stop_lon[s]), (d_lat, d_lon))
+            if train:
+                legs[-1]["terminal_train"] = train
 
     def rebook(free_s, f0, book0, ends, floor=None):
         """A ride booked at book0 was timed in factor f0's traffic, but it is picked up first_wait_s after the
@@ -4139,6 +4250,10 @@ def plan(args):
         if c.get("walk"):
             return book0, c["ride_s"], None
         return rebook(c.get("ride_free_s"), c["ride_tf"], book0, ((o_lat, o_lon), (c["lat"], c["lon"])), floor)
+
+    def ride_ends(s):
+        """The first ride to stop s, for its price: the stop to board at, not the middle of its group of stops."""
+        return (o_lat, o_lon), (net.stop_lat[s], net.stop_lon[s])
 
     def make_option(c, sc=None, result=None):
         sc = sc or scan
@@ -4173,13 +4288,15 @@ def plan(args):
                                                    - (ready - safety_s)) / 60.0, 1),
                                "book_by": ride_at(c, s_legs[0].get("be_there_by", s_legs[0]["depart"])
                                                   - (ready - safety_s - t0), t0)[0]}
-        hub = (net.stop_lat[s], net.stop_lon[s])
+        ends = ride_ends(s)
+        hub = ends[1]
         o = {
             "hub": net.stop_name[s], "hub_agency": legs[0]["agency"] if legs else net.stop_feed[s],
             "hub_lat": hub[0], "hub_lon": hub[1],
             "ride_km": round(c["ride_km"], 1), "ride_min": round(ride_s / 60.0, 1),
             "ride_source": osrm_label(ride_tf) if c["ride_source"].startswith("osrm") else c["ride_source"],
-            "ride_cost": round(first_cost(c, c["ride_km"], ride_s, ((o_lat, o_lon), (c["lat"], c["lon"]))), 2),
+            "ride_cost": round(first_cost(c, c["ride_km"], ride_s, ends), 2),
+            "place_fee": 0.0 if car else taxed(sum(place_fees(pricing.get("fee_places"), ends))),
             "book_by": book, "board": board, "arrive": arr, "legs": legs, "backup": backup, "stretch": stretch,
             # no Uber link from a place where the region file says there is no ride-hail
             "uber": None if no_ride_hail_origin else uber_link((o_lat, o_lon), hub, net.stop_name[s]),
@@ -4193,6 +4310,59 @@ def plan(args):
         return o
 
     ride_cur = pricing.get("currency", "")
+
+    def taxed(fee):
+        return round(fee * (1.0 + pricing.get("tax", 0.0)), 2)
+
+    def fee_place(which):
+        """The place with a ride-hail fee that holds the start ("pickup") or the end ("drop_off") of the trip, with
+        what riding all the way pays there; None when there is none, or with a taxi or your own car."""
+        places = None if car else pricing.get("fee_places")
+        p = fee_place_at(places, *od_ends[which == "drop_off"])
+        if not p:
+            return None
+        fees, fee = p.get("ride_fees") or {}, place_fees(places, od_ends)[which == "drop_off"]
+        if fees and not fee:   # this place charges nothing for this direction
+            return None
+        until = fees.get("until") or fees.get("as_of")
+        old = until and depart.date() > dt.date(*map(int, until.split("-"))) + dt.timedelta(
+            days=0 if fees.get("until") else 365)
+        return {"name": p["name"], "app": p.get("app"), "fee": fee or None, "fee_with_tax": taxed(fee) if fee else None,
+                "as_of": fees.get("as_of"), "may_have_changed": bool(old), "source": fees.get("source"),
+                "meet": p.get("meet") if which == "pickup" else None, "note": p.get("note"),
+                "walk_off": walk_off_points(p) if which == "pickup" else []}
+
+    def walk_off_points(place):
+        """Pickup points a walk away, off the land of the place the trip starts in: the minutes to get there from
+        the terminal nearest the origin, and the price of riding all the way from there. None when the trip ends on
+        the same land or next to that point, or when the origin is not at a terminal."""
+        if place is fee_place_at(pricing.get("fee_places"), d_lat, d_lon) or off_terminal(place, o_lat, o_lon):
+            return []
+        near = min(place.get("terminals") or [], key=lambda t: haversine_m(o_lat, o_lon, t["lat"], t["lon"]),
+                   default={}).get("name")
+        out = []
+        for w in place.get("walk_off") or []:
+            way = (w.get("from") or {}).get(near)
+            if way and haversine_m(w["lat"], w["lon"], d_lat, d_lon) > WALK_OFF_MIN_RIDE_M:
+                at = (w["lat"], w["lon"])
+                out.append({"name": w["name"], "lat": w["lat"], "lon": w["lon"], "from": near, "minutes": way["min"],
+                            "how": way.get("how"), "verified": w.get("verified"),
+                            "ride_all_cost": round(ride_cost(pricing, ride_all["ride_km"], ride_all["ride_s"],
+                                                             (at, od_ends[1])), 2),
+                            "uber": uber_link(at, od_ends[1], d_label)})
+        return sorted(out, key=lambda w: w["minutes"])
+
+    pickup_place, drop_off_place = fee_place("pickup"), fee_place("drop_off")
+    for what, pt in zip(("origin", "destination"), od_ends):
+        place = fee_place_at((region or {}).get("ride_fee_places"), *pt)
+        terminals = off_terminal(place, *pt)
+        if terminals:
+            warnings.append("the %s is on the land of %s, but %.1f km from the nearest terminal (an airport's name alone "
+                            "lands in the middle of the airfield). For a flight the walks, rides and stops here are "
+                            "wrong: rerun with the terminal's lat,lon: %s."
+                            % (what, place["name"],
+                               min(haversine_m(pt[0], pt[1], t["lat"], t["lon"]) for t in terminals) / 1000.0,
+                               "; ".join("%s %.5f,%.5f" % (t["name"], t["lat"], t["lon"]) for t in terminals)))
 
     def fare_exact(o):
         """Ride mode: a fare that can be added to the ride as it is: every part known, in the ride currency, and
@@ -4224,7 +4394,8 @@ def plan(args):
         "region": (region or {}).get("id"), "timezone": tzname,
         "region_notes": (region or {}).get("notes_file"),
         "region_notes_files": (region or {}).get("notes_files"), "window_h": args.max_hours,
-        "feeds": net.feeds, "pricing": pricing, "payment": args.payment,
+        "feeds": net.feeds, "pricing": {k: v for k, v in pricing.items() if k != "fee_places"},
+        "pickup_place": pickup_place, "drop_off_place": drop_off_place, "payment": args.payment,
         "transfer_rules": (transfer_rules or {}).get("verified") or bool(transfer_rules),
         "pickup_wait_min": (wait_s if car else first_wait_s) / 60.0, "safety_min": safety_s / 60.0,
         "radius_km": round(radius_m / 1000.0, 1),
@@ -4269,6 +4440,10 @@ def plan(args):
         transit_only.pop("_d")
         transit_only["legs"] = scan.journey(s_first, transit_only.pop("_t"))[1]
         add_fare(transit_only)
+        name_last_train(transit_only["legs"])
+        train = terminal_train((o_lat, o_lon), (net.stop_lat[s_first], net.stop_lon[s_first]))
+        if train:
+            transit_only["terminal_train"] = train
         first_dep = transit_only["legs"][0]["depart"] if transit_only["legs"] else None
         first_cut = transit_only["legs"][0].get("be_there_by", first_dep) if transit_only["legs"] else None
         transit_only["backup"] = None
@@ -4285,7 +4460,10 @@ def plan(args):
                 transit_only["backup"] = {"board": nxt_legs[0]["depart"], "arrive": nxt_arr,
                                           "leave_by": nxt_legs[0].get("be_there_by", nxt_legs[0]["depart"]) - lead,
                                           "route": leg_name(nxt_legs[0])}
-        if transit_only["walk_to_stop_m"] > 400 and first_dep is not None and not car:
+        here = fee_place_at(pricing.get("fee_places"), o_lat, o_lon)   # nobody takes a car from one terminal to another
+        in_airport = (here or {}).get("airport") and here is fee_place_at(
+            pricing.get("fee_places"), net.stop_lat[s_first], net.stop_lon[s_first])
+        if transit_only["walk_to_stop_m"] > 400 and first_dep is not None and not car and not in_airport:
             c = stop_cluster.get(s_first)
             if c is not None:
                 km, sec = c["ride_km"], c["ride_s"]
@@ -4302,8 +4480,10 @@ def plan(args):
                 book, sec, _f = rebook(c.get("ride_free_s"), c["ride_tf"], book,
                                        ((o_lat, o_lon), (c["lat"], c["lon"])), None if arrive_by else t0)
             if book is not None and arr_sr < INF and not (arrive_by and arr_sr > t_end):   # never after the deadline
-                transit_only["short_ride"] = {"cost": round(ride_cost(pricing, km, sec), 2), "book_by": book,
-                                              "board": dep, "arrive": arr_sr}
+                ends = ride_ends(s_first)
+                transit_only["short_ride"] = {"cost": round(ride_cost(pricing, km, sec, ends), 2), "book_by": book,
+                                              "board": dep, "arrive": arr_sr,
+                                              "place_fee": taxed(sum(place_fees(pricing.get("fee_places"), ends)))}
     elif missed_dep is not None:
         warnings.append("transit only is no longer possible: its last workable departure needed leaving by %s."
                         % fmt_t(missed_dep))
@@ -4336,6 +4516,7 @@ def plan(args):
     options = [make_option(c) for c in clusters if c["result"]]
     for o in options:   # every option ranks on its first leg + fare (car: car_rank_cost; ride: ride + fare)
         add_fare(o)
+        name_last_train(o["legs"])
     if car:
         cost_of = car_rank_cost
     else:
@@ -4404,7 +4585,7 @@ def plan(args):
                 "hub": o["hub"], "cost": o["ride_cost"], "km": o["ride_km"], "book_by": o["book_by"],
                 "board": o["board"], "arrive": o["arrive"], "route": leg_name(o["legs"][0]) if o["legs"] else "",
                 "skips": n_to - sum(1 for lg in o["legs"] if lg["type"] == "ride"), "uber": o["uber"],
-                "transit_fare": o.get("transit_fare")}
+                "transit_fare": o.get("transit_fare"), "place_fee": o["place_fee"]}
             if car:
                 transit_only["ride_instead"]["parking"] = o.get("parking")
     pre = [o for o in rankable if beats_transit(o)]
@@ -4524,7 +4705,7 @@ def plan(args):
                 book_r = res[0] if arrive_by else None
                 if first_c is None:   # the ride in the traffic after its own booking (make_option does the same)
                     book_r, rs, _f = ride_at(c, res[0]) if arrive_by else ride_at(c, t0 + res[3], t0)
-                    first_c = first_cost(c, c["ride_km"], rs, ((o_lat, o_lon), (c["lat"], c["lon"])))
+                    first_c = first_cost(c, c["ride_km"], rs, ride_ends(res[1]))
                 if arrive_by and book_r < now_s - 60:   # its ride or walk would have had to start already
                     continue
                 fr = {"ride_s": e["ride_s"], "cost": e["cost"], "source": e["ride_source"]}
@@ -4571,6 +4752,9 @@ def plan(args):
                                "priced_with": e.get("pricing_label", ""),
                                "min": round(fr["ride_s"] / 60.0, 1), "source": fr["source"],
                                "cost": round(fr["cost"], 2), "book_at": last["arrive"] if last else None,
+                               "place_fee": round(sum(place_fees(e["pricing"].get("fee_places"),
+                                                                 ((e["lat"], e["lon"]), (d_lat, d_lon))))
+                                                  * (1.0 + e["pricing"].get("tax", 0.0)), 2),
                                "service": (area or {}).get("service", "Uber/Lyft"),
                                "prebook": (area or {}).get("uber") in ("no", "sparse"),
                                # no Uber link where the region file says there is no ride-hail
@@ -4787,7 +4971,9 @@ def legs_text(legs):
             parts.append("final ride %.1f km / %s from %s to the destination" % (lg["km"], fmt_min(lg["seconds"]),
                                                                               lg["from"]))
         else:
-            parts.append("walk %s to %s" % (fmt_min(lg["seconds"]), lg["to"]))
+            parts.append("walk %s to %s%s" % (fmt_min(lg["seconds"]), lg["to"],
+                                              " (between terminals: take %s instead)" % lg["terminal_train"]
+                                              if lg.get("terminal_train") else ""))
     return "\n        ".join(parts)
 
 
@@ -4845,6 +5031,65 @@ def routed_text(res):
 def unknown_parking(p):
     """' + hub parking price unknown' when a car option's hub parking has no known price, else ''."""
     return " + hub parking price unknown" if p and p.get("cost") is None else ""
+
+
+def wait_save_text(ra, cur, by=False):
+    """The cheaper wait-longer product, for riding all the way only: '; Wait & Save about 33 to 42 CAD ...'. by: the
+    trip has a deadline, and the book-by time printed before this allows a normal wait only."""
+    ws = ra.get("wait_save")
+    return "" if not ws else "; Wait & Save about %.0f to %.0f %s if you can wait longer for a driver%s" % (
+        ws[0], ws[1], cur, " (book it well before that time)" if by else "")
+
+
+def toll_407_line(ra, cur):
+    """The toll that riding all the way would carry on the 407 ETR: not in our estimate, since the app picks the
+    road, but inside the app's own price when it picks this one."""
+    t = ra.get("toll_407")
+    return [] if not t else [
+        "TOLL    not in the ride price above: the fastest route takes the 407 ETR (%s to %s). If the app plans that "
+        "way, the price it shows already includes the toll: about %.0f %s %s, or more (Uber may charge the "
+        "commercial rate and the driver's way back)."
+        % (t["from"], t["to"], t["cost"], cur, "with tax" if t["cost"] != t["toll"] else "(no tax added)")]
+
+
+def place_fee_text(fee, res):
+    """' (incl. 5.68 pickup or drop-off fee)' for a ride that pays one the PICKUP line has not already covered."""
+    told = (res.get("pickup_place") or {}).get("fee_with_tax") or 0.0
+    return " (incl. %.2f pickup or drop-off fee)" % fee if fee and abs(fee - told) > 0.005 else ""
+
+
+def fee_place_lines(res, cur):
+    """What ride-hail apps add for the place at either end of the trip (an airport, a zone across a border), where to
+    meet the car, and the pickup points a walk away that do not pay it."""
+    out = []
+    for p, head, verb in ((res.get("pickup_place"), "PICKUP", "starts"),
+                          (res.get("drop_off_place"), "DROP-OFF", "ends")):
+        if not p:
+            continue
+        if p["fee"]:
+            out.append("%s  %s: %s %.2f %s%s to a ride that %s there%s. The prices here include it%s."
+                       % (head, p["name"], p["app"] + " adds" if p.get("app") else "ride-hail apps add",
+                          p["fee_with_tax"], cur,
+                          " (%.2f + tax)" % p["fee"] if p["fee_with_tax"] != p["fee"] else " (no tax added)", verb,
+                          " (terms dated %s)" % p["as_of"] if p.get("as_of") else "",
+                          "; the amount is old and may have gone up" if p["may_have_changed"] else ""))
+        else:
+            out.append("%s  %s: ride-hail apps usually add a fee for a ride that %s there. The amount is not known, so "
+                       "no price here includes it." % (head, p["name"], verb))
+        if p.get("note"):
+            out.append("        " + p["note"])
+        if p.get("meet"):
+            out.append("        where to meet the car: " + p["meet"])
+        for w in p["walk_off"]:
+            out.append("        a walk away: %s, about %d min from %s%s. Without the fee the estimate from there "
+                       "is ~%.0f %s all the way instead of ~%.0f" % (
+                           w["name"], w["minutes"], w["from"], " (%s)" % w["how"] if w.get("how") else "",
+                           w["ride_all_cost"], cur, res["ride_all"]["cost"]))
+        if p["walk_off"]:
+            out.append("        compare both pickup points in the app before walking, and order from there only once "
+                       "you are there; with heavy bags, in bad weather or late at night the terminal can be worth the "
+                       "price")
+    return out
 
 
 def second_opinion_lines(cc):
@@ -4922,20 +5167,23 @@ def render(res):
             out.append("        only the %d min safety margin is built in on a %s drive: leave ~%d min earlier if "
                        "traffic is uncertain" % (res["safety_min"], fmt_min(ra["ride_s"]), round(ra["ride_s"] / 600.0)))
     elif by:
-        out.append("BASELINE ride all the way: book by %s, arrive %s, %.1f km, %s, ~%.0f %s (%s)"
+        out.append("BASELINE ride all the way: book by %s, arrive %s, %.1f km, %s, ~%.0f %s (%s)%s"
                    % (fmt_t(ra["book_by"]), fmt_t(ra["arrive"]), ra["ride_km"], fmt_min(ra["ride_s"]), ra["cost"],
-                      cur, ra["source"]))
+                      cur, ra["source"], wait_save_text(ra, cur, by)))
         if ra["ride_s"] > 1800:
             out.append("        only the %d min safety margin is built in on a %s drive: book ~%d min earlier if "
                        "traffic is uncertain" % (res["safety_min"], fmt_min(ra["ride_s"]), round(ra["ride_s"] / 600.0)))
     else:
-        out.append("BASELINE ride all the way: arrive %s, %.1f km, %s, ~%.0f %s (%s)"
-                   % (fmt_t(ra["arrive"]), ra["ride_km"], fmt_min(ra["ride_s"]), ra["cost"], cur, ra["source"]))
+        out.append("BASELINE ride all the way: arrive %s, %.1f km, %s, ~%.0f %s (%s)%s"
+                   % (fmt_t(ra["arrive"]), ra["ride_km"], fmt_min(ra["ride_s"]), ra["cost"], cur, ra["source"],
+                      wait_save_text(ra, cur)))
+    out += fee_place_lines(res, cur) + toll_407_line(ra, cur)
     to = res["transit_only"]
     if to:
-        out.append("BASELINE transit only: leave by %s, arrive %s (walk ~%d m to %s), %s\n        %s"
+        out.append("BASELINE transit only: leave by %s, arrive %s (walk ~%d m to %s%s), %s\n        %s"
                    % (fmt_t(to["leave_by"]) if to.get("leave_by") is not None else "?", fmt_t(to["arrive"]),
                       to["walk_to_stop_m"], to["stop"],
+                      "; between terminals, take %s instead" % to["terminal_train"] if to.get("terminal_train") else "",
                       fare_text(to, cur, has_region, rules_on), legs_text(to["legs"])))
         if to.get("backup"):
             b = to["backup"]
@@ -4944,9 +5192,9 @@ def render(res):
                           fmt_t(b["board"]), fmt_t(b["arrive"])))
         if to.get("short_ride"):
             sr = to["short_ride"]
-            out.append("        or ride to that stop instead of walking: ~%.0f %s, book by %s, board %s, arrive %s "
-                       "(luggage, weather)" % (sr["cost"], cur, fmt_t(sr["book_by"]), fmt_t(sr["board"]),
-                                               fmt_t(sr["arrive"])))
+            out.append("        or ride to that stop instead of walking: ~%.0f %s%s, book by %s, board %s, arrive %s "
+                       "(luggage, weather)" % (sr["cost"], cur, place_fee_text(sr["place_fee"], res),
+                                               fmt_t(sr["book_by"]), fmt_t(sr["board"]), fmt_t(sr["arrive"])))
         listed = {o["hub"] for o in (res.get("pareto") or []) + (res.get("others") or [])}
         same_trip = {(o["hub"], o["board"]) for o in (res.get("pareto") or []) + (res.get("others") or [])}
         if to.get("ride_instead") and car and to["ride_instead"]["hub"] in listed:
@@ -4963,14 +5211,16 @@ def render(res):
                                                              "es" if ri["skips"] > 1 else ""))
         elif to.get("ride_instead"):
             ri = to["ride_instead"]
-            out.append("        or ride %.1f km to %s instead: ~%.0f %s, book by %s, board %s at %s, arrive %s "
-                       "(skips %d local bus%s)" % (ri["km"], ri["hub"], ri["cost"], cur, fmt_t(ri["book_by"]),
+            out.append("        or ride %.1f km to %s instead: ~%.0f %s%s, book by %s, board %s at %s, arrive %s "
+                       "(skips %d local bus%s)" % (ri["km"], ri["hub"], ri["cost"], cur,
+                                                   place_fee_text(ri["place_fee"], res), fmt_t(ri["book_by"]),
                                                    ri["route"], fmt_t(ri["board"]), fmt_t(ri["arrive"]),
                                                    ri["skips"], "es" if ri["skips"] > 1 else ""))
     else:
         out.append("BASELINE transit only: none found (see WARNING lines)")
     if res.get("transit_competitive"):
         gain_all = ((to["leave_by"] - ra["book_by"]) if by else (to["arrive"] - ra["arrive"])) / 60.0 * (-1 if by else 1)
+        short = " (or the short ride to its first stop)" if to.get("short_ride") else ""
         if gain_all >= 1 and car:
             out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Driving all the way gains "
                        "%.0f min for ~$%.2f plus parking at the destination; otherwise transit only."
@@ -4979,11 +5229,11 @@ def render(res):
             out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Recommend transit only.")
         elif gain_all >= res["min_gain_min"]:
             out.append("NOTE  no ride-to-transit hub gains %d+ min over transit only. Riding all the way gains %.0f min "
-                       "for ~%.0f %s; otherwise transit only (or the short ride to its first stop)."
-                       % (res["min_gain_min"], gain_all, ra["cost"], cur))
+                       "for ~%.0f %s; otherwise transit only%s."
+                       % (res["min_gain_min"], gain_all, ra["cost"], cur, short))
         else:
-            out.append("NOTE  no ride option gains %d+ min over transit only. Recommend transit only (or the short "
-                       "ride to its first stop)." % res["min_gain_min"])
+            out.append("NOTE  no ride option gains %d+ min over transit only. Recommend transit only%s."
+                       % (res["min_gain_min"], short))
     out.append("")
 
     def block(title, opts):
@@ -5007,8 +5257,9 @@ def render(res):
                     vs += "; %s" % mins_vs(to["arrive"] - o["arrive"], "earlier than transit only",
                                            "later than transit only", "same time as transit only")
             out.append("%2d. %s  [%s]" % (i, o["hub"], o["hub_agency"]))
-            out.append("    ride %.1f km / %.0f min (%s), ~%.0f %s  |  book by %s, board %s, ARRIVE %s"
+            out.append("    ride %.1f km / %.0f min (%s), ~%.0f %s%s  |  book by %s, board %s, ARRIVE %s"
                        % (o["ride_km"], o["ride_min"], o["ride_source"], o["ride_cost"], cur,
+                          place_fee_text(o["place_fee"], res),
                           fmt_t(o["book_by"]), fmt_t(o["board"]), fmt_t(o["arrive"])))
             out.append("    vs ride all the way: " + vs)
             out.append("    " + fare_text(o, cur, has_region, rules_on))
@@ -5109,12 +5360,14 @@ def render(res):
                             o["car_cost"], unknown_parking(o.get("parking")), fmt_t(o["book_by"])))
             else:
                 first = ("walk to the first stop" if o["ride_source"] == "walk" else
-                         "ride %.1f km / %.0f min to %s ~%.0f %s, book by %s"
-                         % (o["ride_km"], o["ride_min"], o["hub"], o["ride_cost"], cur, fmt_t(o["book_by"])))
+                         "ride %.1f km / %.0f min to %s ~%.0f %s%s, book by %s"
+                         % (o["ride_km"], o["ride_min"], o["hub"], o["ride_cost"], cur,
+                            place_fee_text(o["place_fee"], res), fmt_t(o["book_by"])))
             out.append("%2d. %s, board %s, ARRIVE %s" % (i, first, fmt_t(o["board"]), fmt_t(o["arrive"])))
             when = fmt_t(fr["book_at"]) if fr.get("book_at") is not None else "arrival"
-            out.append("    final ride %.1f km / %.0f min (%s) from %s ~%.0f %s by %s, %s %s"
-                       % (fr["km"], fr["min"], fr["source"], fr["from"], fr["cost"], cur, fr["service"],
+            out.append("    final ride %.1f km / %.0f min (%s) from %s ~%.0f %s%s by %s, %s %s"
+                       % (fr["km"], fr["min"], fr["source"], fr["from"], fr["cost"], cur,
+                          place_fee_text(fr["place_fee"], res), fr["service"],
                           "pre-book it for" if fr.get("prebook") else "request it at", when))
             txt = fare_text(dict(o, ride_cost=o["total_ride_cost"]), cur, has_region, rules_on)
             if car:
@@ -5143,10 +5396,10 @@ def render(res):
                               fare_text(dict(o, ride_cost=None), cur, has_region, rules_on),
                               leg_name(o["legs"][0]) if o["legs"] else "-"))
                 continue
-            out.append("  %s  book by %s  arrive %s  ride %.1f km ~%.0f %s (%s)  %s  first: %s"
+            out.append("  %s  book by %s  arrive %s  ride %.1f km ~%.0f %s%s (%s)  %s  first: %s"
                        % (o["hub"], fmt_t(o["book_by"]), fmt_t(o["arrive"]), o["ride_km"], o["ride_cost"], cur,
-                          o["ride_source"], fare_text(o, cur, has_region, rules_on),
-                          leg_name(o["legs"][0]) if o["legs"] else "-"))
+                          place_fee_text(o["place_fee"], res), o["ride_source"],
+                          fare_text(o, cur, has_region, rules_on), leg_name(o["legs"][0]) if o["legs"] else "-"))
         out.append("")
     out += second_opinion_lines(res.get("crosscheck"))
     if res.get("attribution"):

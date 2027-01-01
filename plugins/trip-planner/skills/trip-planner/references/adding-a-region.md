@@ -77,7 +77,30 @@ Rules:
   has no time zone database (common on Windows).
 - `ride_pricing.booking_fee_tiers` (optional) is a list of `[max_km, fee]` pairs. Keep `uplift` at
   1.0 unless real quotes or the operator's published route averages say otherwise (see
-  `sources.md` section 4); one quote is not enough to set it.
+  `sources.md` section 4); one quote is not enough to set it. `trip_fee` (optional) is a flat city fee per
+  ride, added outside the minimum fare and the uplift. `wait_save` (optional) is `{"range": [low, high],
+  "airport_range": [low, high], "max_km": 90}`: what a wait-longer product costs as a share of the estimate,
+  printed on the ride-all line. `max_km` is the longest ride it was measured on; longer ones get no range.
+- `ride_fee_places` (optional): places where ride-hail apps add a fee, such as airports. `name`; `app` (whose
+  amounts they are); `airport` (true: `airport_range` applies); `outline`, a `[[lat, lon], ...]` polygon; and
+  `ride_fees`: `{"pickup", "drop_off", "as_of", "until", "source"}`, before tax. Without `ride_fees` the output
+  says a fee is likely and its amount unknown. A fee past `until`, or more than a year after `as_of`, is printed
+  as old. Optional: `meet` (where to meet the car), `note`, `pickup_min_fare` (a higher minimum fare for rides
+  that start there, with its `pickup_min_fare_source`), `terminals`, `between_terminals` and `walk_off`. Draw
+  the outline from a map, test it with points on both sides, and say in `outline_source` that it is not the
+  app's own zone unless it is.
+  - `terminals`: `name`, `lat`, `lon` of each. List them for every airport: a trip that starts or ends on its land
+    more than 500 m from all of them gets a warning with their coordinates, because an airport's name is geocoded to
+    the middle of the airfield.
+  - `between_terminals`: what runs between them ("the free Terminal Link train"), named where a plan has a walk
+    from one terminal to another.
+  - `walk_off`: pickup points off the place's land, each with `name`, `lat`, `lon`, `verified` (the day the way was
+    checked) and `from: {TERMINAL: {"min": minutes to get there, "how": "..."}}`. Each TERMINAL is the name of one of
+    the `terminals`, and the one nearest the pickup is used; without a match nothing is printed. None is offered when
+    the trip ends on the same land or within 1 km of that point.
+- A rate card in `ride_pricing_areas` can have its own `fee_places`, in the same form, for a surcharge only rides
+  on that card pay. `"instead_of_out_of_area": true` makes it replace `out_of_area_per_km`, and not apply to a
+  ride that stays inside the zone (Uber's flat $5 from Ottawa to Gatineau).
 - `transfer_rules` (optional) takes free and credited transfers off the fare. Agency names match a
   feed's `name` or the GTFS `agency_name`. `same_agency`: a second fare on the same agency within
   `window_min` of the first boarding is free. `pairs`: a fare on a `to` agency is free (`action`

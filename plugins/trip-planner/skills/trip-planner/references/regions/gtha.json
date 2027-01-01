@@ -302,9 +302,12 @@
       [21, 2.06],
       [9999, 2.77]
     ],
+    "trip_fee": 0.35,
     "tax": 0.13,
     "uplift": 1.0,
-    "source": "Uber Ontario P2P rate addendum 2024-02-22 (Toronto region = Toronto, Halton, Peel) + 13% HST, no uplift. A one-off check on 2026-10-10 found Uber's own UberX one-month route averages 1.02x these estimates on average across 12 GTA routes (each route 0.90x to 1.19x); that route list is not published in this repo, so the check cannot be re-run. tests/test_regressions.py pins two Milton routes (to Trafalgar 407 and to Square One) within $1. Off-peak usually at or below; Wait & Save 10-25% less; surge above. Rides that leave Uber's Toronto rate region (GTA, Simcoe, Grey, Dufferin, Kawartha Lakes; e.g. to Hamilton, Guelph, Niagara) add $0.35/km for the whole trip",
+    "wait_save": {"range": [0.71, 0.89], "airport_range": [0.84, 0.96], "max_km": 90, "as_of": "2027-01-01",
+      "source": "Uber's one-month route averages, Wait & Save against UberX: 13 ordinary GTA routes of 9 to 30 km, 19 routes of 16 to 88 km from or to Pearson. Longer rides and Lyft not measured"},
+    "source": "Uber Ontario P2P rate addendum 2024-02-22 (Toronto region = Toronto, Halton, Peel), the last version found with a rate card: Uber has set each fare upfront since, so this is an estimate, not a price list. + 13% HST, no uplift. trip_fee is a middle value of the city fees in Uber's terms of 2026-11-20 (0.07 in Milton to 0.45 in Toronto). Checked on 2027-01-01 against Uber's own UberX one-month averages for 13 ordinary GTA routes: median 1.02x these estimates, each route 0.87x to 1.24x (not a planned sample; the list is not in this repo). tests/test_regressions.py pins two Milton routes (to Trafalgar 407 and to Square One) within $1. Surge is above. Rides that leave Uber's Toronto rate region (GTA, Simcoe, Grey, Dufferin, Kawartha Lakes; e.g. to Hamilton, Guelph, Niagara) add $0.35/km for the whole trip",
     "service_areas": [
       {
         "min_lat": 43.42,
@@ -369,6 +372,34 @@
     ],
     "out_of_area_per_km": 0.35
   },
+  "ride_fee_places": [
+    {
+      "name": "Toronto Pearson (YYZ)",
+      "airport": true,
+      "app": "Uber",
+      "ride_fees": {"pickup": 5.67, "drop_off": 5.03, "as_of": "2026-11-20", "source": "Uber Ontario terms, version of 2026-11-20, section 23 (Uber Black and Black SUV pay 17.25 on pickup instead), before HST: https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf"},
+      "note": "Lyft publishes no amount, so its price here uses Uber's. Uber's own averages for Pearson trips still ran 10 to 15% above this estimate at the median, and up to 41% on one route (21 routes, read 2027-01-01).",
+      "meet": "Terminal 1, Ground Level: Uber zones 4 and 5 (doors Q to S), Lyft zone 3 (doors P and Q). Terminal 3, Arrivals Level, doors B and D: Uber zones 3 to 6, Lyft zones 2 and 3",
+      "terminals": [
+        {"name": "Terminal 1", "lat": 43.67964, "lon": -79.61216},
+        {"name": "Terminal 3", "lat": 43.68497, "lon": -79.62272}
+      ],
+      "between_terminals": "the free Terminal Link train",
+      "walk_off": [
+        {"name": "Four Points hotel, 6257 Airport Rd", "lat": 43.69009, "lon": -79.62193, "verified": "2027-01-01",
+         "from": {"Terminal 3": {"min": 8, "how": "on foot from Arrivals door A, up to 11 min from the far doors: take the pedestrian exit to Airport Rd past the shuttle and limo lots, cross at the traffic signals"},
+                  "Terminal 1": {"min": 25, "how": "our estimate, not timed: the free Terminal Link train to Terminal 3, then on foot from Arrivals door A. Do not walk out of Terminal 1"}}}
+      ],
+      "outline_source": "OpenStreetMap way 148396221 (ODbL), simplified 2027-01-01: the mapped airfield, not the apps' own pricing zone, which they do not publish",
+      "outline": [
+        [43.67694, -79.66467], [43.68218, -79.66015], [43.68465, -79.66329], [43.70312, -79.64234], [43.68985, -79.62373],
+        [43.68696, -79.61444], [43.68605, -79.61333], [43.68562, -79.60839], [43.68609, -79.6016], [43.6795, -79.59389],
+        [43.674, -79.59285], [43.67077, -79.59002], [43.66241, -79.61206], [43.65152, -79.6311], [43.65624, -79.63663],
+        [43.66161, -79.62904], [43.66579, -79.63494], [43.66473, -79.62812], [43.67578, -79.64411], [43.67435, -79.64899],
+        [43.67569, -79.65108], [43.67087, -79.6561], [43.674, -79.66591], [43.67536, -79.66703]
+      ]
+    }
+  ],
   "dst_rule": "north_america",
   "utc_std_offset_hours": -5,
   "flat_fares": {

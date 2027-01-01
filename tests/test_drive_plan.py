@@ -68,6 +68,8 @@ def fake_retime(route, depart, opts):
             s["entry_time"] = depart
             s["toll_transponder"] = round(s["km"] * rate + 1.0, 2)
             s["toll_camera"] = round(s["toll_transponder"] + 5.30, 2)
+            chart = dp._mod("tolls").chart_for(depart)   # the year and its fee, as tolls.price_407 gives them
+            s["rates_year"], s["account_fee"] = chart["year"], chart["account_fee_monthly"]
         route["toll_407_transponder"] = sum(s["toll_transponder"] for s in route["etr"])
         route["toll_407_camera"] = sum(s["toll_camera"] for s in route["etr"])
     return route
@@ -273,7 +275,7 @@ class LinkTests(unittest.TestCase):
 
 class TradeOffTests(unittest.TestCase):
     def items(self):
-        a = {"label": "fastest", "has_tolls": True, "etr": [{}]}
+        a = {"label": "fastest", "has_tolls": True, "etr": [{"account_fee": 5.0}]}
         b = {"label": "toll-free", "has_tolls": False, "etr": []}
         return [{"letter": "A", "route": a, "money": 60.62, "time_s": 41 * 60},
                 {"letter": "B", "route": b, "money": 10.0, "time_s": 55 * 60}]
@@ -287,16 +289,28 @@ class TradeOffTests(unittest.TestCase):
 
     def test_fee_text_follows_the_data(self):
         # Muse item 11: the fee note and the 407 line said "$5" whatever tolls.json holds
-        tolls = dict(dp.dc.load_data("tolls"))
-        tolls["etr407"] = dict(tolls["etr407"], account_fee_monthly=6.5)
-        seg = {"direction": "E", "band_start": "07:00", "band_end": "09:30", "day_type": "weekday",
-               "toll_transponder": 7.75, "toll_camera": 13.05}
-        with mock.patch.dict(dp.dc._DATA, {"tolls": tolls}):
-            t = dp.trade_off(self.items(), 30, False)
-            line = dp.etr_lines({"etr": [seg]}, False, True)[0]
+        data = dict(dp.dc.load_data("tolls"))
+        data["etr407"] = dict(data["etr407"], charts=[dict(c, account_fee_monthly=6.5)
+                                                      for c in data["etr407"]["charts"]])
+        items = self.items()
+        with mock.patch.dict(dp.dc._DATA, {"tolls": data}):
+            p = dp._mod("tolls").price_407({"entry_km": 34.8, "exit_km": 84.4, "direction": "E"},
+                                           dt.datetime(2026, 10, 14, 7, 45), False)
+            items[0]["route"]["etr"] = [dict(p, toll_transponder=7.75, toll_camera=13.05)]
+            t = dp.trade_off(items, 30, False)
+            line = dp.etr_lines(items[0]["route"], False, True)[0]
         self.assertIn("a $6.50 account fee", t["fee_note"])
         self.assertTrue(line.endswith("(+$6.50 account fee that month)"), line)
         self.assertNotIn("$5", dp.build_parser().format_help().split("--407-this-month", 1)[1].split("--", 1)[0])
+
+    def test_a_drive_past_the_newest_rate_chart_says_so(self):
+        seg = {"entry_km": 34.8, "exit_km": 84.4, "direction": "E"}
+        newest = dp._mod("tolls").chart_for()["year"]
+        for year, said in ((newest, False), (newest + 1, True)):
+            p = dp._mod("tolls").price_407(seg, dt.datetime(year, 3, 1, 7, 45), False)
+            lines = dp.etr_lines({"etr": [dict(p, toll_transponder=1.0, toll_camera=2.0)]}, False, False)
+            self.assertEqual(len(lines), 2 if said else 1, lines)
+            self.assertEqual(any(p["note"] in x for x in lines[1:]), said, lines)
 
     def test_high_value_of_time_takes_407(self):
         t = dp.trade_off(self.items(), 300, True)
@@ -413,6 +427,37 @@ class PlanTests(unittest.TestCase):
         self.assertIn("Return: leave", text)
         self.assertIn("(Thanksgiving)", text)
         self.assertIsNone(res["park_and_ride"])   # Grand Bend is outside the GTHA
+
+    def test_tolls_follow_the_year_of_the_drive(self):
+        markham = "%f,%f" % MARKHAM
+        with Env():
+            res = dp.plan(args_for(*BASE, "--dest", markham, "--depart", "2027-03-03 08:00"))
+            text = dp.render(res)
+        self.assertEqual(res["routes"][0]["account_fee"], 5.1)
+        self.assertIn("incl. the $5.10 account fee", text)
+        self.assertIn("SOURCES    407 ETR 2027 rate chart;", text)
+        self.assertNotIn("not published", text)
+        with Env():   # there before New Year, back after it: each way by its own chart
+            res = dp.plan(args_for(*BASE, "--dest", markham, "--depart", "2026-12-31 20:00", "--stay-hours", "6",
+                                   "--round-trip"))
+            text = dp.render(res)
+        self.assertIn("SOURCES    407 ETR 2026 and 2027 rate charts;", text)
+        # December and January each bill their own account fee
+        a = res["routes"][0]
+        self.assertEqual(a["account_fee"], 10.1)
+        self.assertAlmostEqual(a["money"], 2 * a["energy"]["cost"] + a["tolls"] + a["return"]["tolls"] + 10.1, places=2)
+        self.assertIn("incl. $10.10 in account fees for two months", text)
+        self.assertIn("(+$5 account fee that month)", text)
+        self.assertIn("(+$5.10 account fee that month)", text)
+
+    def test_one_account_fee_for_a_round_trip_in_one_month(self):
+        with Env():
+            res = dp.plan(args_for(*BASE, "--dest", "%f,%f" % MARKHAM, "--depart", "2027-03-03 08:00",
+                                   "--stay-hours", "3", "--round-trip"))
+            text = dp.render(res)
+        self.assertEqual(res["routes"][0]["account_fee"], 5.1)
+        self.assertEqual(text.count("account fee that month"), 1)
+        self.assertNotIn("for two months", text)
 
     def test_park_and_ride_downtown(self):
         hub_res = {"access": "car", "warnings": [], "pareto": [

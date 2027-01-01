@@ -101,9 +101,15 @@ are in range. Ask the user for a dropped pin or `lat,lon`.
   forbid price comparison; Lyft's developer program is closed. Do not scrape app internals.
 - Estimate with the region's rate card (`ride_pricing` in the region JSON), then tell the user to
   confirm in the app. Upfront prices already include sales tax. Off-peak they sit close to the
-  published rate card plus tax (GTHA, one-off check 2026-10-10 on 12 routes whose list is not in this
-  repo: Uber's own averages ran 0.90x to 1.19x of it, about 1.02x on average; Uber's one-month average
+  published rate card plus tax (GTHA, checked 2027-01-01 on 13 routes whose list is not in this repo:
+  Uber's own averages ran 0.87x to 1.24x of it, 1.02x at the median; Uber's one-month average
   per route, and Uber does not say which hours or surcharges it includes); surge raises them.
+- **Ontario rate card and fees**: Uber's Ontario terms for drivers, a PDF. The version of 2024-02-22 is the last
+  one found with base, per-km and per-minute rates. The [version of 2026-11-20](https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf)
+  has no rate table, but still sets what is added to a fare: city fees (sections 7 and 8), the out-of-region
+  and Gatineau surcharges (10 and 11), and the airport fees of Ottawa, Hamilton, London and Pearson (19 to 21
+  and 23). Each version has its own address, so look for a newer one at the yearly re-check. Lyft publishes no
+  Ontario airport amounts.
 - **Calibration source**: Uber publishes average UberX prices per city pair (past month):
   `https://www.uber.com/global/en/r/routes/<from>-<state>-<country>-to-<to>-<state>-<country>/`
   (e.g. `milton-on-ca-to-mississauga-on-ca`). Use several pages to fit or check a region's rate card;
@@ -162,7 +168,7 @@ what a request did on the checked date, which is not a policy statement.
 | Traffic-aware routing | TomTom Routing API ([calculateRoute docs](https://docs.tomtom.com/routing-api/documentation/tomtom-maps/calculate-route), [pricing](https://docs.tomtom.com/pricing)) | free key, 20,000 requests a month, no card | 2026-10-10; live 2026-10-11 | `computeTravelTimeFor=all` gives live, historic and free-flow times; `departAt` or `arriveAt`; `avoid=tollRoads`; `instructionsType=coded` gives the time at each turn (`pointIndex`, `travelTimeInSeconds`), which times the 407 entry; no toll prices |
 | Other keyed routing | HERE v8 ([pricing](https://www.here.com/get-started/pricing)), Mapbox ([Directions](https://docs.mapbox.com/api/navigation/directions/)), Google Routes ([computeRoutes](https://developers.google.com/maps/documentation/routes/reference/rest/v2/TopLevel/computeRoutes), [RouteModifiers](https://developers.google.com/maps/documentation/routes/reference/rest/v2/RouteModifiers)) | keys | 2026-10-10 | not used by the script. HERE prices tolls with transponder fares but needs a card; Google Routes has no driving arrive-by and no 407 pass |
 | Keyless routing | Valhalla on FOSSGIS ([API reference](https://valhalla.github.io/valhalla/api/route/api-reference/)), OSRM demo ([usage policy](https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server)) | keyless, about 1 request per second, non-commercial (section 3) | 2026-10-10 | **Observed:** these two endpoints returned free-flow times only (Valhalla gave the same time at 03:00 and 08:00); Valhalla `exclude_tolls` gave a toll-free route; OSRM refused `exclude=toll`, so `alternatives=3` is used |
-| 407 ETR tolls | [407 ETR light-vehicle rate chart](https://www.407etr.com/en/rate-chart-light) | page | 2026-10-10 | **Observed:** the calculator API asks for reCAPTCHA, so it is never called |
+| 407 ETR tolls | 407 ETR light-vehicle rate charts ([2027](https://www.407etr.com/en/2027-rates-and-fees-for-light-vehicles); 407 ETR has taken down the 2026 page) | pages | 2026-10-10; 2027 chart 2027-01-01 | **Observed:** the calculator API asks for reCAPTCHA, so it is never called |
 | Other tolls | [407 ETR rates page](https://www.407etr.com/en/rates) (407 East is provincial and free); bridge and tunnel operators' pages, one per bridge in `driving/tolls.json` | pages | 2026-10-10 | 412 and 418 have been free since 2022 |
 | Gas prices | [Ontario fuel price survey](https://data.ontario.ca/en/dataset/fuels-price-survey-information) CSV, weekly, 14 markets; [Statistics Canada 18-10-0001-01](https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1810000101) as a monthly cross-check | keyless | 2026-10-10 | **Terms:** [GasBuddy](https://www.gasbuddy.com/disclaimer) forbids scraping, so it is not used |
 | Consumption | [NRCan Fuel Consumption Ratings](https://open.canada.ca/data/dataset/98f1a129-f628-4ce4-b24d-6f16bf24dd64) (gas, plug-in and battery-electric CSVs) | open data | 2026-10-10 | bundled index for 2010 to 2026 in `driving/vehicles-index.json`; class medians in `driving/costs.json`. Other years are downloaded from open.canada.ca (opencanada.blob.core.windows.net) with the skill's own User-Agent; if that is refused, the bundled index is used with a WARNING |

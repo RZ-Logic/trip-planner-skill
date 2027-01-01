@@ -136,6 +136,7 @@ The trade-off prices the default case, no transponder: the $13.05 toll, the $5 a
 **Ride + transit** ([`trip_hubs.py`](plugins/trip-planner/skills/trip-planner/scripts/trip_hubs.py))
 - Checks every transit stop within ride range in one backward pass over the GTFS timetables. The Milton example above compares 1,495 stops in 635 hubs. The scan's own time is shown in its progress line on stderr; the full run, with downloads and routing, takes longer.
 - Prices each option: the ride from regional Uber rate cards, then fares with free and credited transfers.
+- **Airport pickups.** Includes Uber's pickup and drop-off fees at Pearson, Ottawa, Hamilton and London, says where to meet the car, and at Pearson Terminal 3 prices the same ride from a hotel 8 minutes' walk away, off airport land. When the fastest route takes the 407, it prints the toll to expect in the app's price.
 - Gives the latest time to book, a backup departure and check links.
 - Plans forward or to a deadline. Getaways use intercity rail and coach, hand-entered rural timetables and a taxi at either end where ride-hail is sparse or absent.
 - Works beyond Ontario through MobilityDatabase feed discovery. Optional second opinion from the Transitous router.
@@ -225,7 +226,7 @@ On Windows, Python trusts only root certificates Windows has already downloaded.
 
 ## 🫡 Limitations
 
-- **Bundled data is as of 2026-10-10.** The region files and the driving prices (fuel and electricity costs, 407 tolls, parking, EV charging) were last checked then, and a run warns once a file is more than six months old. [`references/sources.md`](plugins/trip-planner/skills/trip-planner/references/sources.md) lists every source.
+- **Bundled data is as of 2026-10-10.** The region files and the driving prices (fuel and electricity costs, parking, EV charging) were last checked then (the 407's 2027 tolls and Uber's airport and city fees on 2027-01-01), and a run warns once a file is more than six months old. [`references/sources.md`](plugins/trip-planner/skills/trip-planner/references/sources.md) lists every source.
 - **Without TomTom, times come from a model.** It knows rush hours, not today's collision. It was calibrated on nine routes, all from Milton.
 - **Parking data has gaps.**
   - Commercial operators (Impark, Indigo, SpotHero) publish no open prices and forbid scraping. Their lots are priced only when OpenStreetMap carries a fee tag, which can be years old (tagged `osm` or `stale`).
@@ -234,7 +235,7 @@ On Windows, Python trusts only root certificates Windows has already downloaded.
   - Cheaper lots beyond the walk limit can sit in the notes instead of the ranked list.
 - **Prices are estimates.**
   - Rural operators with distance or zone fares (Huron Shores, PC Connect, GOST, LINX, Corridor 11, Middlesex Route 4) show one common fare as "about" that price, with the scale.
-  - Uber estimates come from rate cards. A one-off check on 12 GTHA routes found Uber's published averages 1.02x our estimates on average, individual ratios 0.90x to 1.19x; that route list is not in the repo, and a test pins only two Milton routes within $1. Ride + fare totals within 5% count as equal when hubs are ranked. Real quotes need the rider's login.
+  - Uber estimates come from rate cards. On 2027-01-01 Uber's published averages were 1.02x our estimates at the median on 13 GTHA routes (0.87x to 1.24x), and 10 to 15% above them at the median on trips from or to Pearson (up to 41% on one route), airport fee included; that route list is not in the repo, and a test pins only two Milton routes within $1. Lyft publishes no airport amounts, so Uber's stand in for them. Ride + fare totals within 5% count as equal when hubs are ranked. Real quotes need the rider's login.
   - 407 tolls are computed from the rate chart; 407 ETR's own calculator needs reCAPTCHA, so it is never called.
   - Only the 407 ETR and ten listed border crossings are priced. Other tolls a routing engine reports (US toll roads, crossings not in the list such as Sault Ste. Marie) print as "tolls not priced" with a WARNING, and with a toll-free comparison when the engine finds one within 30% of the distance (excluding tolls also rules out an unlisted crossing); the OSRM fallback cannot see them.
 - **Timetables, not live departures.** The agent checks live departures for same-day trips. On-demand transit is not in timetable data. Hand-entered timetables are marked in FEEDS; projected seasons are flagged "assumed" with a WARNING, and region files over six months old raise one too.
@@ -262,7 +263,7 @@ The full list, with what is deferred on purpose, is in [`references/driving.md`]
 | [`references/sources.md`](plugins/trip-planner/skills/trip-planner/references/sources.md) | Which dataset or service for each job, with usage rules. |
 | [`references/adding-a-region.md`](plugins/trip-planner/skills/trip-planner/references/adding-a-region.md) | Supporting a new city, for transit and for driving. |
 | [`docs/architecture.md`](docs/architecture.md) | Where the AI is and is not, the components, the stack, the engineering properties. |
-| [`docs/build-decisions.md`](docs/build-decisions.md) | Ten non-obvious choices and the real trips that forced them. |
+| [`docs/build-decisions.md`](docs/build-decisions.md) | Eleven non-obvious choices and the real trips that forced them. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Each release, what changed and how it was reviewed. |
 
 Development:

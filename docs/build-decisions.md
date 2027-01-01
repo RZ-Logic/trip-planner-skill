@@ -1,6 +1,6 @@
 # Build decisions and lessons learned
 
-Ten non-obvious choices, the alternatives rejected, and the real trips that forced several of them. Back to the [README](../README.md) or the [architecture](architecture.md).
+Eleven non-obvious choices, the alternatives rejected, and the real trips that forced several of them. Back to the [README](../README.md) or the [architecture](architecture.md).
 
 ## 1. A backward profile scan, not a router queried per hub
 
@@ -56,3 +56,21 @@ With PRESTO's One Fare, a local fare is credited back when the rider taps onto G
 ## 10. A rolling parking maximum counts blocks from entry, free hours included, kept as is
 
 A Green P maximum "per 12 hour period" or for "Any 4 hour Period" is priced in consecutive blocks counted on the clock from the first charged minute, the way a garage clock bills. Free hours inside a block still use up its time. With $4 an hour, a $9 maximum per 12 hours from 08:00 to 18:00 on weekends and free nights, Saturday 14:00 to Sunday 16:00 prices $26; a reset each day would give $18. A sliding window or a daily reset are other readings of the same sign, and this one errs high. The bundled data has no such rule; only live Green P text with a free gap inside a rolling window reaches it. The owner kept the behaviour on 2026-10-20 (review item gem-G3), and tests pin both this case and 14 h at $4 with a $12 any-4-hour maximum ($44).
+
+## 11. Airport fees are priced by place, and the walk off airport land is shown, not promised
+
+Ride-hail apps charge more at some pickup points, Pearson first of all. Three ways to handle it were weighed:
+
+- **Notes only** for the agent to pass on. Cheap, but every price from Pearson stays about $6 low, and the gap never shows in the ranking.
+- **A fee per place, checked at both ends of every ride.** One plan run, and the price at the terminal and at a pickup point a walk away come out of the same numbers. The cost is data that needs a yearly check.
+- **A second full plan from each walk-off point.** Twice the routing and twice the output, for a difference that is one fixed fee.
+
+The second was built. The fee counts when the pickup or drop-off falls inside the airport's mapped outline, which is a stand-in: the apps publish no map of their own zones. Choices inside it:
+
+- **Only written fees are added.** Uber's averages from and to Pearson run 10 to 15% above the estimate at the median, even with the fee. Nobody has explained the rest, so the output says so and no multiplier covers it up.
+- **The walk is an option to compare, not a saving.** Riders' reports range from a large saving to none, so the output gives the price without the fee and tells the user to check both points in the app before walking.
+- **The 407 toll is printed, never added.** With a midday toll it explains the largest gap (Pearson to Markham falls from 1.36x to 1.05x) but makes ordinary routes too dear (Milton to Oakville drops from 0.99x to 0.76x), and the planner cannot know which road the app will choose.
+- **Wait & Save is priced only for riding all the way.** Its longer wait can miss the train that a ride to a hub has to meet.
+- **The rate card was not refitted.** At the median Uber's averages are 1.02x the estimate on ordinary routes, and 13 routes are too few to refit a card on.
+
+Left out because the evidence contradicts it or is too old: a fixed saving for leaving the airport, that Viscount station avoids the fee, airport prices of "3 times" the normal, every figure from before 2024, and setting the pin off the airport while waiting at the terminal.

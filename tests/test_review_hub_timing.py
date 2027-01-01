@@ -35,13 +35,16 @@ ALL_YEARS = [("WK", 1, 1, 1, 1, 1, 1, 1, "20260101", "20291231")]
 DAY = dt.date(2026, 10, 15)   # a Thursday
 TT = th._driving_json("traffic.json")
 _CLOCK = pin_clock()
+_TOLL = mock.patch.object(th, "ride_toll_407", return_value=None)   # the 407 check is tested in test_ride_fees.py
 
 
 def setUpModule():
     _CLOCK.start()
+    _TOLL.start()
 
 
 def tearDownModule():
+    _TOLL.stop()
     _CLOCK.stop()
 
 

@@ -31,15 +31,15 @@ Extensions used by the open-data parsers (all optional):
   applies off season);
   "rate_year": 2026 (rates published for that year; later years get a note; a place-level rate_year applies
   to every priced lot of the place); "rate_until": "2027-03-31" (the operator says the rates are valid to that
-  date: no note before it is over; also at place level, for lots without their own rate_year); "tax": 0.13 (published rates
-  exclude HST); "per_person": {"adult", "child", "senior"} or true (admission per person: the cost is one
-  adult unless the party is known); "per_passenger": $ (vehicle price covers the driver, plus $ for each
+  date: no note before it is over; also at place level, for lots without their own rate_year); "tax": 0.13
+  (published rates exclude HST); "per_person": {"adult", "child", "senior"} or true (admission per person:
+  the cost is one adult unless the party is known); "per_passenger": $ (vehicle price covers the driver, plus $ for each
   passenger); "first_hour": $ (the first hour costs this, later hours the hourly rate; the day maximum
   still caps the day); "first_block": {"min": n, "cost": $} (one price for the first n minutes, then the hourly
   rate, inside the same day maximum); "free_first_days": [0-6], "free_first_holidays": bool (the free first minutes
-  are for cars that arrive on these days only); "fill_cap": $ (cap per day on time charged by "fill"); "_partial_days": [0-6] (the
-  rate text priced only these weekdays; other days are unknown, not free); "_partial_hours": true (the rate
-  text priced only some hours, with no base rate; other hours are unknown, not free); a period may carry
+  are for cars that arrive on these days only); "fill_cap": $ (cap per day on time charged by "fill");
+  "_partial_days": [0-6] (the rate text priced only these weekdays; other days are unknown, not free);
+  "_partial_hours": true (the rate text priced only some hours, with no base rate; other hours are unknown, not free); a period may carry
   "no_limit": true (max_stay does not bind in it) and "entry_max": [{"from", "to", "max"}] (the cap depends on
   the arrival time), "months": [1-12] (the window applies in those months only), "free_first_min": n (the
   first n minutes of the stay in it are free) and
@@ -227,11 +227,13 @@ FREE_FIRST_RE = re.compile(r"first\s+(?P<n>\d+|one|two|half)?\s*(?P<u>hours?|hrs
 # block of any length; the rest of the text is read as usual ("$5/hr first 2 hours" is an hourly rate, not a block)
 _AMOUNT = (r"(?:(?:US\s*\$|CA?\$|C\$|\$)\s*(?P<n%d>\d+(?:\.\d+)?)(?![\d.])(?:\s*(?:USD|CAD|CND|CDN)\b)?"
            r"|(?P<m%d>\d+(?:\.\d+)?)\s*(?:(?:USD|CAD|CND|CDN)\b|\$(?!\s*\d)))")
-_BLOCK = r"(?:first|1st)\s+(?P<q%d>\d+(?:\.\d+)?|one|two|three|four|half(?:\s+an?)?)?\s*(?P<u%d>hours?|hrs?|h|min(?:ute)?s?)\b"
+_BLOCK = (r"(?:first|1st)\s+(?P<q%d>\d+(?:\.\d+)?|one|two|three|four|half(?:\s+an?)?)?\s*"
+          r"(?P<u%d>hours?|hrs?|h|min(?:ute)?s?)\b")
 FIRST_BLOCK_RE = re.compile(r"(?:%s\s*(?:is|are|for|at|[:=-])?\s*%s(?!\s*(?:/|per\b|an?\b|each\b))"
                             r"|(?<![\d:.])%s\s*(?:for\s+)?(?:the\s+)?%s)[\s,;.]*(?:then\b)?"
                             % (_BLOCK % (1, 1), _AMOUNT % (1, 1), _AMOUNT % (2, 2), _BLOCK % (2, 2)), re.I)
-ADDITIONAL_RE = re.compile(r"\b(?:(?:each|every|per)\s+)?(?:additional|addt?'?l|extra|subsequent)\s+(?=(?:\d|half|hour|hr|h\b|min))", re.I)
+ADDITIONAL_RE = re.compile(r"\b(?:(?:each|every|per)\s+)?(?:additional|addt?'?l|extra|subsequent)\s+"
+                           r"(?=(?:\d|half|hour|hr|h\b|min))", re.I)
 # words right before hours or days that say the lot cannot be used then ("closed 2am-6am", "no parking 2am-6am",
 # "reserved for permit holders 8am-4pm"), the same words right after them, and days left out of the price
 CLOSED_BEFORE_RE = re.compile(r"(?:\bclosed|\bno\s+(?:public\s+|visitor\s+)?parking|\breserved\b[^,;.|$\d]{0,40}"
@@ -369,7 +371,8 @@ def _tokens(text):
     for m in FREE_FIRST_RE.finditer(text):
         if m.group("u") is None and not re.search(r"\bfirst\b", m.group(), re.I) \
                 and not re.match(r"[\s,;.]*(?:then\b|(?:US\s*|CA?|C)?\$)", text[m.end():], re.I) \
-                and not (m.group("u2") and m.group("n2") != "24" and re.match(r"\s+(?:on\s+)?%s" % DAYS_RE.pattern, text[m.end():], re.I)):
+                and not (m.group("u2") and m.group("n2") != "24"
+                         and re.match(r"\s+(?:on\s+)?%s" % DAYS_RE.pattern, text[m.end():], re.I)):
             continue   # "free 24 hours on weekends": when parking is free, not free hours before a price
         q =(m.group("n") or m.group("n2") or m.group("n3") or "1").lower()
         n = {"one": 1, "two": 2, "half": 0.5}.get(q) or float(q)
@@ -472,7 +475,8 @@ def _closed_tokens(text, toks):
                 out += [("closed", a, prev, (days, s, hol)) for s in spans]
                 continue
             if kind == "days" and EXCEPT_RE.search(text[prev:a]) and not (nxt and nxt[0] == "hours") \
-                    and not re.search(r"\bfree\b|\bclosed\b", text[prev:a], re.I) and not (out and out[-1][0] in ("free", "closed")):
+                    and not re.search(r"\bfree\b|\bclosed\b", text[prev:a], re.I) \
+                    and not (out and out[-1][0] in ("free", "closed")):
                 out.append(("except", a, b, val))
                 i, prev = i + 1, b
                 continue
@@ -548,8 +552,8 @@ def parse_rate_text(text):
     noted, not used), "$2/hr Mon-Fri, Sat-Sun free" (a paid day list, then the free one), "$2/hr 8am-6pm, free
     evenings and weekends", "$5/hr, $10 flat 6pm-6am" (the day stays at $5/h), "$3/hr, closed 2am-6am", "$2/hr, closed
     Sundays", "$2/hr except Sundays", "Mon-Fri $4/hr max $24; Sat-Sun $2/hr max $10", "$2/hr, first hour free on
-    Sundays", "First 2 hours $3.30, then $1.70 per half hour". Unknown parts are left out; an empty dict means nothing was understood, or that the
-    text calls every paid day free ("$2/hr, free Mon-Sun")."""
+    Sundays", "First 2 hours $3.30, then $1.70 per half hour". Unknown parts are left out; an empty dict means
+    nothing was understood, or that the text calls every paid day free ("$2/hr, free Mon-Sun")."""
     if not text or not str(text).strip() or str(text).strip().lower() in ("n/a", "na", "none", "-"):
         return {}, []
     text = _strip_french(str(text))
@@ -562,7 +566,8 @@ def parse_rate_text(text):
     if fb:   # "First 2 hours 3.30 CAD, then 1.70 CAD per half hour"
         q = (fb.group("q1") or fb.group("q2") or "1").lower()
         q = 0.5 if q.startswith("half") else {"one": 1, "two": 2, "three": 3, "four": 4}.get(q) or float(q)
-        rule["first_block"] = {"min": int(round(q * (1 if (fb.group("u1") or fb.group("u2")).lower().startswith("m") else 60))),
+        unit = (fb.group("u1") or fb.group("u2")).lower()
+        rule["first_block"] = {"min": int(round(q * (1 if unit.startswith("m") else 60))),
                                "cost": float(next(x for x in fb.group("n1", "m1", "n2", "m2") if x))}
         if "US" in fb.group().upper():
             rule["currency"] = "USD"
@@ -599,8 +604,8 @@ def parse_rate_text(text):
                     rule["holidays_free"] = True
                 continue
             if nxt and nxt[0] == "free_first" and rule.get("hourly") is not None and not periods \
-                    and re.match(r"^[\s:]*$", text[b:nxt[1]]):
-                rule["free_first_days"], rule["free_first_holidays"] = sorted(days), hol   # "$2/hr, Sundays first hour free"
+                    and re.match(r"^[\s:]*$", text[b:nxt[1]]):     # "$2/hr, Sundays first hour free"
+                rule["free_first_days"], rule["free_first_holidays"] = sorted(days), hol
                 continue
             if hours_first is None:
                 hours_first = False
@@ -765,7 +770,7 @@ def parse_rate_text(text):
                 elif "max" in item:
                     rule["daily_max"] = item["max"] if "daily_max" not in rule else min(rule["daily_max"], item["max"])
                     if qperiods and qperiods[-1].get("hourly") is not None:
-                        qperiods[-1].setdefault("_max", item["max"])     # the maximum written after that day group's price
+                        qperiods[-1].setdefault("_max", item["max"])     # written after that day group's price
                 if "flat" in item:
                     rule["flat"] = item["flat"]
             else:
@@ -865,7 +870,8 @@ def parse_rate_text(text):
         for p in periods:
             if "days" not in p and days_given:
                 p["days"] = list(range(7))
-        if len(periods) == 1 and not beside and not any(k in periods[0] for k in ("max", "flat", "free")) and not periods[0].get("holidays"):
+        if len(periods) == 1 and not beside and not any(k in periods[0] for k in ("max", "flat", "free")) \
+                and not periods[0].get("holidays"):
             p = periods[0]
             rule["paid_hours"] = p["hours"]
             if "days" in p:
@@ -1170,7 +1176,8 @@ def describe_rule(rule, year=None):
             bits.append("%s first hour, then %s/h" % (dc.money(rule["first_hour"]), dc.money(rule["hourly"])))
         elif rule.get("hourly") is not None:
             if rule.get("first_block"):
-                bits.append("%s first %s, then" % (dc.money(rule["first_block"]["cost"]), dur_text(rule["first_block"]["min"])))
+                bits.append("%s first %s, then" % (dc.money(rule["first_block"]["cost"]),
+                                                   dur_text(rule["first_block"]["min"])))
             per = rule.get("per_min") or 60
             if per > 60 and float(per) % 60 == 0:      # a block price: one charge per started block
                 bits.append("%s per %s" % (dc.money(rule["hourly"] * per / 60.0), dur_text(per)))
@@ -1710,7 +1717,8 @@ def make_lot(name, lat, lon, kind, rule, source, source_url, confidence, dest, a
     if r.get("season_year") and arrive.year != int(r["season_year"]):
         note_bits.append("season dates are the %d dates; check the %d dates" % (int(r["season_year"]), arrive.year))
     old_rate = None
-    if r.get("rate_year") and arrive.year > int(r["rate_year"]) and arrive.date().isoformat() > (r.get("rate_until") or ""):
+    if r.get("rate_year") and arrive.year > int(r["rate_year"]) \
+            and arrive.date().isoformat() > (r.get("rate_until") or ""):
         note_bits.append("%d rates; check the %d rates" % (int(r["rate_year"]), arrive.year))
         old_rate = "%d price" % int(r["rate_year"])
     unfit = None
@@ -2790,7 +2798,7 @@ def osm_fee_rule(tags, arrive, stay_min, holidays=()):
     if not cond:
         return osm_charge_rule(tags)
     fee = (tags.get("fee") or "").strip().lower()
-    shown = "OpenStreetMap fee condition: %s" % cond if FEE_TEXT_RE.match(cond) else "OpenStreetMap fee condition not read"
+    shown = "OpenStreetMap fee condition" + (": %s" % cond if FEE_TEXT_RE.match(cond) else " not read")
     clauses = _fee_clauses(cond)
     unread, paid, free = clauses is None, [], False
     for value, text in clauses or []:
@@ -2799,7 +2807,8 @@ def osm_fee_rule(tags, arrive, stay_min, holidays=()):
             st = FEE_STAY_RE.match(part)
             if st:
                 lim = parse_duration(st.group(2))
-                holds = holds and {"<": stay_min < lim, "<=": stay_min <= lim, ">": stay_min > lim, ">=": stay_min >= lim}[st.group(1)]
+                holds = holds and {"<": stay_min < lim, "<=": stay_min <= lim,
+                                   ">": stay_min > lim, ">=": stay_min >= lim}[st.group(1)]
                 continue
             sched = opening_schedule(re.sub(r"(\d{1,2}:\d{2})\+", r"\1-24:00", part))    # "09:00+": to midnight
             known = known and sched is not None
@@ -3306,16 +3315,18 @@ def find_parking(lat, lon, arrive, stay_min, opts, warnings):
     radius = max_walk
     pool = dedupe(within(radius), c.get("dedupe_m", 60))
     if not any(usable(x) for x in pool) and wide > max_walk:
-        unfit = sorted((x for x in pool if x["cost"] is not None and not x["fits_stay"] and not x.get("_far")), key=rank_key)
+        unfit = sorted((x for x in pool if x["cost"] is not None and not x["fits_stay"] and not x.get("_far")),
+                       key=rank_key)
         flagged = any(x["cost"] is not None and x["fits_stay"] and x.get("maybe_closed") for x in pool)
         radius = wide
         pool = dedupe(within(radius), c.get("dedupe_m", 60))   # the flagged walkable lots stay in the pool
         if flagged:
             warnings.append("priced lots within %d m may have closed; widened the search to %d m" % (max_walk, wide))
         elif unfit:     # there is parking close by, but not for this stay: say so, with the reason
-            why = list(dict.fromkeys("%s: %s" % (x["name"], x["unfit_reason"]) for x in unfit if x.get("unfit_reason")))[:2]
-            warnings.append("the free or priced parking within %d m walk does not fit your stay%s; widened the search to %d m%s" % (
-                max_walk, " (%s)" % "; ".join(why) if why else "", wide,
+            why = list(dict.fromkeys("%s: %s" % (x["name"], x["unfit_reason"])
+                                     for x in unfit if x.get("unfit_reason")))[:2]
+            warnings.append("the free or priced parking within %d m walk does not fit your stay%s; widened the "
+                            "search to %d m%s" % (max_walk, " (%s)" % "; ".join(why) if why else "", wide,
                 "" if any(usable(x) for x in pool) else ", and nothing with a known price there fits it either"))
         elif any(x["cost"] is not None for x in pool):
             warnings.append("no free or priced parking within %d m walk; widened the search to %d m" % (max_walk, wide))

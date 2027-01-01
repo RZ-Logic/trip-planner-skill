@@ -36,7 +36,8 @@ DEST = (44.5868, -75.6880)
 def osm(arrive, hours, holidays=(), **tags):
     """One OpenStreetMap lot beside DEST as parking.osm_lots returns it. 'fee__conditional' is fee:conditional."""
     t = {k.replace("__", ":"): v for k, v in tags.items()}
-    el = {"type": "way", "id": 1, "center": {"lat": DEST[0], "lon": DEST[1]}, "tags": dict(t, amenity="parking", name="Lot")}
+    el = {"type": "way", "id": 1, "center": {"lat": DEST[0], "lon": DEST[1]},
+          "tags": dict(t, amenity="parking", name="Lot")}
     with mock.patch.object(pk, "_overpass", return_value={"elements": [el]}):
         lots, _src = pk.osm_lots(DEST[0], DEST[1], arrive, hours * 60, set(holidays), 500, None, [])
     return lots[0]
@@ -53,7 +54,7 @@ class OsmFeeConditions(unittest.TestCase):
     def test_free_except_at_set_hours_is_not_free_inside_them(self):
         for cond, at, hours in (("yes @ (Mo-Fr 09:00-17:00)", WED, 4), ("yes @ Mo-Fr 08:00-17:00", WED, 2),
                                 ("yes @ (Sa,Su,PH 09:00+)", SAT_JUL, 5),
-                                ("yes @ (Mo-Fr 09:00-17:00)", WED.replace(hour=7), 3)):     # reaches into the paid hours
+                                ("yes @ (Mo-Fr 09:00-17:00)", WED.replace(hour=7), 3)):     # reaches the paid hours
             x = osm(at, hours, fee="no", fee__conditional=cond)
             self.assertIsNone(x["cost"], cond)
             self.assertFalse(x["free"] or x["unverified"], cond)
@@ -61,14 +62,16 @@ class OsmFeeConditions(unittest.TestCase):
             self.assertIn(cond, x["notes"])
 
     def test_free_outside_the_paid_hours(self):
-        for cond, at, hours in (("yes @ (Mo-Fr 09:00-17:00)", SAT, 4), ("yes @ (Mo-Fr 09:00-17:00)", WED.replace(hour=17), 3),
+        for cond, at, hours in (("yes @ (Mo-Fr 09:00-17:00)", SAT, 4),
+                                ("yes @ (Mo-Fr 09:00-17:00)", WED.replace(hour=17), 3),
                                 ("yes @ (Sa,Su,PH 09:00+)", FRI_JUL, 5)):
             x = osm(at, hours, fee="no", fee__conditional=cond)
             self.assertEqual(x["cost"], 0.0, cond)
             self.assertEqual(x["cost_text"], pk.UNVERIFIED_FREE_TEXT)
             self.assertIn(cond, x["notes"])      # the traveller still reads when it is paid
         # a public holiday named in the condition
-        self.assertIsNone(osm(FRI_JUL, 5, holidays=("2027-07-09",), fee="no", fee__conditional="yes @ (Sa,Su,PH 09:00+)")["cost"])
+        self.assertIsNone(osm(FRI_JUL, 5, holidays=("2027-07-09",), fee="no",
+                              fee__conditional="yes @ (Sa,Su,PH 09:00+)")["cost"])
 
     def test_paid_lot_free_at_set_times(self):
         for cond in ("no @ Sa-Su", "no @ (Sa,Su)"):
@@ -84,13 +87,15 @@ class OsmFeeConditions(unittest.TestCase):
         tags = {"fee": "yes", "fee__conditional": "no @ stay < 1 hours"}
         self.assertEqual(osm(WED, 0.5, **tags)["cost"], 0.0)
         self.assertIsNone(osm(WED, 2, **tags)["cost"])
-        tags = {"fee": "no", "charge": "1.00 CAD/hour", "fee__conditional": "yes @ (stay > 2 hours AND Mo-Fr 09:00-18:00)"}
+        tags = {"fee": "no", "charge": "1.00 CAD/hour",
+                "fee__conditional": "yes @ (stay > 2 hours AND Mo-Fr 09:00-18:00)"}
         self.assertEqual(osm(WED, 2, **tags)["cost"], 0.0)
         self.assertEqual(osm(WED, 3, **tags)["cost"], 3.0)
         self.assertEqual(osm(SAT, 3, **tags)["cost"], 0.0)
 
     def test_the_charge_runs_only_in_the_paid_hours(self):
-        tags = {"fee": "no", "charge": "1.25 CAD/hour", "fee__conditional": "yes @ Mo-Fr 09:00-18:00; yes @ Tu-Th 02:30-06:00"}
+        tags = {"fee": "no", "charge": "1.25 CAD/hour",
+                "fee__conditional": "yes @ Mo-Fr 09:00-18:00; yes @ Tu-Th 02:30-06:00"}
         self.assertEqual(osm(WED, 4, **tags)["cost"], 5.0)
         self.assertEqual(osm(WED.replace(hour=16), 4, **tags)["cost"], 2.5)
         self.assertEqual(osm(SAT, 4, **tags)["cost"], 0.0)
@@ -124,7 +129,8 @@ class OsmFeeConditions(unittest.TestCase):
                 mock.patch.object(pk, "curated", return_value=([], [], [], [])), \
                 mock.patch.object(pk, "city_lots", return_value=([], [])), \
                 mock.patch.object(pk, "toronto_lots", return_value=([], [])):
-            names = [[o["name"] for o in pk.find_parking(DEST[0], DEST[1], at, 120, {}, [])["options"]] for at in (WED, SAT)]
+            names = [[o["name"] for o in pk.find_parking(DEST[0], DEST[1], at, 120, {}, [])["options"]]
+                     for at in (WED, SAT)]
         self.assertEqual(names, [["Priced", "Set hours"], ["Set hours", "Priced"]])
 
 
@@ -132,7 +138,8 @@ class ParkAndRideFeeConditions(unittest.TestCase):
     def park(self, arrive, hours, **tags):
         """c["parking"] of a hub with one stop beside one OpenStreetMap park and ride lot."""
         t = {k.replace("__", ":"): v for k, v in tags.items()}
-        el = {"type": "way", "id": 9, "center": {"lat": 43.70, "lon": -79.50}, "tags": dict(t, amenity="parking", park_ride="yes")}
+        el = {"type": "way", "id": 9, "center": {"lat": 43.70, "lon": -79.50},
+              "tags": dict(t, amenity="parking", park_ride="yes")}
         net = mock.Mock(conns=[], trips=[], stop_name={"S": "Main St"}, stop_lat={"S": 43.70}, stop_lon={"S": -79.50})
         kept, _s = th.hub_parking(net, [{"lat": 43.70, "lon": -79.50, "stops": ["S"]}], [], th.parse_osm_lots([el]),
                                   hours * 60, arrive.date(), set(), arrive=arrive)
@@ -208,7 +215,8 @@ class RateTexts(unittest.TestCase):
             ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", WED, 2, 4.0),
             ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", WED.replace(hour=15), 2, "closed"),
             ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", SAT.replace(hour=15), 2, 4.0),
-            ("Closed 2am-6am, 8am-6pm $2/hr", WED, 2, 4.0), ("Closed 2am-6am, 8am-6pm $2/hr", WED.replace(hour=19), 2, 0.0),
+            ("Closed 2am-6am, 8am-6pm $2/hr", WED, 2, 4.0),
+            ("Closed 2am-6am, 8am-6pm $2/hr", WED.replace(hour=19), 2, 0.0),
             ("$2/hr, closed Mon-Fri 7am-9am", WED, 2, 4.0),
             ("$2/hr, closed Mon-Fri 7am-9am", WED.replace(hour=8), 2, "closed"),
             ("$2/hr, closed Mon-Fri 7am-9am", SAT.replace(hour=8), 2, 4.0),
@@ -231,7 +239,8 @@ class RateTexts(unittest.TestCase):
         self.assertEqual(price("$2/hr except holidays", WED, 2), (4.0, True))
 
     def test_texts_near_a_closing_time_that_must_not_change(self):
-        self.check([("$2/hr, no overnight parking", WED, 4, 8.0), ("$2/hr, no overnight parking", WED.replace(hour=22), 8, "closed"),
+        self.check([("$2/hr, no overnight parking", WED, 4, 8.0),
+                    ("$2/hr, no overnight parking", WED.replace(hour=22), 8, "closed"),
                     ("$2/hr 8am-6pm", WED, 4, 8.0), ("$2/hr 8am-6pm", WED.replace(hour=19), 4, 0.0),
                     ("$2/hr Mon-Sat", SUN, 4, None), ("Enclosed garage, $2/hr 8am-6pm", WED, 4, 8.0),
                     ("$2/hr Mon-Sat 8am-6pm", SUN, 4, 0.0)])
@@ -265,13 +274,15 @@ class RateTexts(unittest.TestCase):
             ("$3/hr, first hour free Mon-Fri", SAT, 2, 6.0), ("$3/hr, first hour free Mon-Fri", SAT, 5, 15.0),
             ("$3/hr, first hour free Mon-Fri", WED, 2, 3.0), ("$3/hr, first hour free weekdays", SAT, 2, 6.0),
             ("$3/hr, first hour free weekdays", SAT, 1, 3.0), ("$3/hr, first hour free weekdays", WED, 1, 0.0),
-            ("First 2 hours free on weekends, $3/hr", WED, 2, 6.0), ("First 2 hours free on weekends, $3/hr", SAT, 3, 3.0),
+            ("First 2 hours free on weekends, $3/hr", WED, 2, 6.0),
+            ("First 2 hours free on weekends, $3/hr", SAT, 3, 3.0),
             ("$2/hr, Sundays first hour free", WED, 2, 4.0), ("$2/hr, Sundays first hour free", SUN, 2, 2.0),
             ("$2/hr Mon-Fri first hour free", WED, 2, 2.0), ("$2/hr Mon-Fri first hour free", SAT, 2, None),
             ("$2/hr, 2 hours free Sundays", WED, 3, 6.0), ("$2/hr, 2 hours free Sundays", SUN, 3, 2.0),
             # no days named, or a paid window with its own hours
             ("$2/hr, first hour free", SAT, 2, 2.0), ("First 2 hours free, $3/hr", WED, 3, 3.0),
-            ("$2/hr Mon-Fri 8am-6pm, first hour free", WED, 2, 2.0), ("$2/hr Mon-Fri 8am-6pm, first hour free", SAT, 2, 0.0),
+            ("$2/hr Mon-Fri 8am-6pm, first hour free", WED, 2, 2.0),
+            ("$2/hr Mon-Fri 8am-6pm, first hour free", SAT, 2, 0.0),
             ("$2/hr, free 24 hours on weekends", SAT, 2, 0.0)])
 
     def test_a_first_block_of_hours(self):
@@ -305,8 +316,8 @@ def near(lat, lon, arrive, hours):
 def place(lots):
     """find_parking sources replaced by hand-made lots: (name, metres north of DEST, rule, kind)."""
     def curated(lat, lon, arrive, stay_min, holidays, _radius, _warnings, party=None):
-        return [pk.make_lot(n, lat + m / 111320.0, lon, kind, rule, "Town (curated)", "", "curated", (lat, lon), arrive, stay_min,
-                            holidays) for n, m, rule, kind in lots], [], [], []
+        return [pk.make_lot(n, lat + m / 111320.0, lon, kind, rule, "Town (curated)", "", "curated", (lat, lon),
+                            arrive, stay_min, holidays) for n, m, rule, kind in lots], [], [], []
     return mock.patch.object(pk, "curated", side_effect=curated)
 
 
@@ -351,7 +362,8 @@ class SearchOutput(unittest.TestCase):
             self.assertNotIn("nothing", w[0])
             self.assertEqual(near(DEST[0], DEST[1], WED, 4)[1], [])       # fits by day: nothing to say
         with place([("Near", 100, dict(NIGHT_BAN, hourly=2.0), "lot"), ("Far", 900, dict(NIGHT_BAN, flat=9.0), "lot")]):
-            self.assertIn("nothing with a known price there fits it either", near(DEST[0], DEST[1], WED.replace(hour=22), 8)[1][0])
+            self.assertIn("nothing with a known price there fits it either",
+                          near(DEST[0], DEST[1], WED.replace(hour=22), 8)[1][0])
         with place([("Far", 900, {"flat": 9.0}, "lot")]):
             self.assertEqual(near(DEST[0], DEST[1], WED, 4)[1],
                              ["no free or priced parking within 800 m walk; widened the search to 1500 m"])
@@ -373,7 +385,8 @@ class PriceYear(unittest.TestCase):
                     self.assertTrue(r.get("rate_year") or p.get("rate_year"), "%s / %s" % (p["id"], x["name"]))
 
     def test_last_years_price_is_marked_on_this_years_date(self):
-        for pid, name in (("goderich", "Main Beach lot"), ("kingston-downtown", "Hanson"), ("barrie-waterfront", "Centennial Beach")):
+        for pid, name in (("goderich", "Main Beach lot"), ("kingston-downtown", "Hanson"),
+                          ("barrie-waterfront", "Centennial Beach")):
             x = data_lot(pid, name, SAT_JUL, 4)
             self.assertGreater(x["cost"], 0)
             self.assertIn("2026 rates; check the 2027 rates", x["notes"], name)
@@ -410,7 +423,8 @@ class PlaceRates(unittest.TestCase):
 
     def test_grand_bend_night(self):
         night = dt.datetime(2027, 7, 10, 20, 0)
-        for name, overnight, late, day in (("Municipal Dr", 10.0, 0.0, 0.0), ("Huron Ave", 18.0, 0.0, 35.0), ("Mid Town", 18.0, 0.0, 30.0)):
+        for name, overnight, late, day in (("Municipal Dr", 10.0, 0.0, 0.0), ("Huron Ave", 18.0, 0.0, 35.0),
+                                           ("Mid Town", 18.0, 0.0, 30.0)):
             self.assertEqual(self.cost("grand-bend", name, night, 13), (overnight, True))    # to 09:00
             self.assertEqual(self.cost("grand-bend", name, night, 7), (late, True))          # gone by 03:00
             self.assertEqual(self.cost("grand-bend", name, SAT_JUL, 6), (day, True))
@@ -424,7 +438,8 @@ class PlaceRates(unittest.TestCase):
             self.assertEqual(x["cost"], 20.0, name)
             self.assertIn("$36", x["notes"])
             for month, want in ((2, 30.0), (7, 40.0), (10, 35.0), (11, 35.0), (12, 40.0)):
-                self.assertEqual(data_lot("niagara-falls", name, dt.datetime(2027, month, 20, 10), 5)["cost"], want, (name, month))
+                self.assertEqual(data_lot("niagara-falls", name, dt.datetime(2027, month, 20, 10), 5)["cost"], want,
+                                 (name, month))
         for name in ("City Lot 4", "City Lot 18", "City Lot 20"):
             x = data_lot("niagara-falls", name, WED, 5)
             self.assertIsNone(x["cost"], name)
@@ -448,7 +463,8 @@ class PlaceRates(unittest.TestCase):
         for at in (WED, WED.replace(hour=18)):       # no evening rate any more
             self.assertEqual([data_lot("ontario-place-exhibition", "Exhibition Place Lot %d" % n, at, 3)["cost"]
                               for n in (852, 853, 855, 856)], [20.0, 20.0, 17.0, 17.0])
-        self.assertNotIn("check the 2027", data_lot("ontario-place-exhibition", "Exhibition Place Lot 852", WED, 3)["notes"])
+        self.assertNotIn("check the 2027",
+                         data_lot("ontario-place-exhibition", "Exhibition Place Lot 852", WED, 3)["notes"])
 
     def test_collingwood_2027(self):
         self.assertEqual(self.cost("collingwood", "Hurontario", WED, 2), (4.0, True))

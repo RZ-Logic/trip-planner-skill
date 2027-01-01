@@ -96,7 +96,7 @@
   "source": "https://secure.toronto.ca/council/agenda-item.do?item=2026.EP24.1", "source_date": "2027 rates, adopted 2026-09-17, in effect from 2027-01-01", "confidence": "curated", "rate_year": 2027,
   "rules": [
    "Exhibition Place lots (Green P Mobile Pay): $20 per day from 2027-01-01, with no evening rate any more; west-end Lots 855 and 856 $17 per day; up to $55 on BMO Field, Budweiser Stage and other event days (855 and 856 up to half the event rate); lots close during the CNE.",
-   "Ontario Place Lots 1 and 2 (Lake Shore Blvd W at Remembrance Dr / New Brunswick Way): $15 until 23:59 (HONK or tap); no public parking on Budweiser Stage event nights except accessible parking ($35). Ontario Place is under redevelopment, so lot space changes; source is an Ontario Place web page that is not currently linked from the site.",
+   "Ontario Place Lots 1 and 2 (Lake Shore Blvd W at Remembrance Dr / New Brunswick Way): $15 until 23:59 in 2026 (HONK or tap); no public parking on Budweiser Stage event nights except accessible parking ($35). Ontario Place is under redevelopment, so lot space changes; source is an Ontario Place web page that is not currently linked from the site.",
    "Green P carpark 209 (300 Remembrance Dr) is in the Green P data."],
   "reservation": {"required": false, "text": "", "url": "", "lead_days": 0},
   "lots": [

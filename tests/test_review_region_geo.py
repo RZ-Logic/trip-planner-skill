@@ -41,11 +41,13 @@ ONTARIO = REGIONS["ontario"]
 TZ = {"timezone": "America/Toronto", "utc_std_offset_hours": -5, "dst_rule": "north_america"}
 _CLOCK = pin_clock()
 _ENV = None
+_TOLL = mock.patch.object(th, "ride_toll_407", return_value=None)   # the 407 check is tested in test_ride_fees.py
 
 
 def setUpModule():
     global _ENV
     _CLOCK.start()
+    _TOLL.start()
     tmp = tempfile.mkdtemp()
     _ENV = mock.patch.dict(os.environ, {"TRIP_PLANNER_CACHE": os.path.join(tmp, "cache"),
                                         "TRIP_PLANNER_CONFIG": os.path.join(tmp, "config", "car.json")})
@@ -54,6 +56,7 @@ def setUpModule():
 
 def tearDownModule():
     _ENV.stop()
+    _TOLL.stop()
     _CLOCK.stop()
 
 

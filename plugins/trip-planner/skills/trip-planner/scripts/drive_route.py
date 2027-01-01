@@ -479,7 +479,7 @@ def _osrm_route(route):
 
 def _osrm(o, d, depart, opts, warnings, arrive_at=None):
     data, last = None, None
-    for base in th.osrm_bases():
+    for base in opts.get("osrm_bases") or th.osrm_bases():
         url = "%s/route/v1/driving/%.6f,%.6f;%.6f,%.6f?overview=false&steps=true&geometries=geojson&alternatives=3" % (
             base, o[1], o[0], d[1], d[0])
         try:
@@ -502,6 +502,31 @@ def _osrm(o, d, depart, opts, warnings, arrive_at=None):
             warnings.append("OSRM offered no alternative without the 407 ETR (it cannot avoid tolls); "
                             "check Google Maps with tolls avoided")
     return _pick(fast, tollfree, [r for r in others if r is not tollfree])
+
+
+RIDE_407_NEAR_M = 12000.0   # how far a short trip's straight line may pass from the nearest 407 interchange
+
+
+def ride_may_use_407(o, d):
+    """False when a trip passes too far from the 407 ETR for its fastest route to take it. A long trip may leave its
+    straight line by a lot to reach a motorway (Guelph to Newmarket: 16 km), so the limit grows with its length."""
+    line = [tuple(o), tuple(d)]
+    cum = dc.cum_dist(line)
+    off = min(dc.project(line, cum, ic["lat"], ic["lon"])[1] for ic in tolls.data()["etr407"]["interchanges"])
+    return off <= max(RIDE_407_NEAR_M, cum[-1] / 2.0)
+
+
+def ride_toll_407(o, d, start, opts):
+    """The 407 ETR toll a ride-hail trip would carry if its driver takes the fastest route (one OSRM request, to
+    opts["osrm_bases"] when given): a dict with from, to, km, toll (before tax) and rates_year, or None when that
+    route stays off the 407."""
+    if not ride_may_use_407(o, d):
+        return None
+    r = _osrm(o, d, start, opts, [])[0]
+    if not r["etr"]:
+        return None
+    return {"from": r["etr"][0]["entry"], "to": r["etr"][-1]["exit"], "km": round(sum(s["km"] for s in r["etr"]), 1),
+            "toll": r["toll_407_transponder"], "rates_year": r["etr"][0]["rates_year"]}
 
 
 # --------------------------------------------------------------------------- TomTom

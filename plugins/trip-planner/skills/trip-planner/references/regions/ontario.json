@@ -87,10 +87,13 @@
       [21, 2.06],
       [9999, 2.77]
     ],
+    "trip_fee": 0.35,
     "tax": 0.13,
     "uplift": 1.0,
     "out_of_area_per_km": 0.35,
-    "source": "Uber Ontario P2P rate addendum 2024-02-22 by rate region, + 13% HST; checked once against 39 Uber route averages 2026-10-10 (about +/-15%; route list not published in this repo)",
+    "wait_save": {"range": [0.71, 0.89], "airport_range": [0.84, 0.96], "max_km": 90, "as_of": "2027-01-01",
+      "source": "Uber's one-month route averages, Wait & Save against UberX: 13 ordinary GTA routes of 9 to 30 km, 19 routes of 16 to 88 km from or to Pearson. Longer rides and Lyft not measured"},
+    "source": "Uber Ontario P2P rate addendum 2024-02-22 by rate region, + 13% HST; city fee a middle value (0.07 in Milton to 0.45 in Toronto) from Uber's terms of 2026-11-20; checked once against 39 Uber route averages 2026-10-10 (about +/-15%; route list not published in this repo)",
     "currency": "CAD"
   },
   "ride_pricing_areas": [
@@ -153,12 +156,12 @@
           [30, 1.42],
           [9999, 0.0]
         ],
-        "trip_fee": 0.45,
+        "trip_fee": 0.35,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, London rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, London rate region, + 13% HST; city fee (London) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -207,12 +210,12 @@
           [14, 1.38],
           [9999, 2.1]
         ],
-        "trip_fee": 0.19,
+        "trip_fee": 0.25,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Niagara rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Niagara rate region, + 13% HST; city fee (Niagara) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -273,12 +276,12 @@
           [21, 1.7],
           [9999, 2.06]
         ],
-        "trip_fee": 0.32,
+        "trip_fee": 0.35,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Hamilton rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Hamilton rate region, + 13% HST; city fee (Hamilton) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -340,12 +343,12 @@
           [30, 1.42],
           [9999, 0.0]
         ],
-        "trip_fee": 0.15,
+        "trip_fee": 0.4,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Kitchener-Waterloo rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Kitchener-Waterloo rate region, + 13% HST; city fee (Waterloo Region; Guelph 0.18, Brantford 0.22) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -418,12 +421,35 @@
           [20, 1.0],
           [9999, 0.0]
         ],
-        "trip_fee": 0.31,
+        "trip_fee": 0.22,
         "tax": 0.13,
         "uplift": 1.18,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Ottawa rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "fee_places": [
+          {
+            "name": "Gatineau, Quebec",
+            "instead_of_out_of_area": true,
+            "app": "Uber",
+            "ride_fees": {"drop_off": 5.0, "as_of": "2026-11-20", "source": "Uber Ontario terms, version of 2026-11-20, section 11 (rides from the Ottawa region that end in Gatineau; nothing on the way back), before HST: https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf"},
+            "note": "Lyft publishes no amount, so its price here uses Uber's.",
+            "outline_source": "OpenStreetMap relation 5356213 (ODbL), simplified 2027-01-01",
+            "outline": [
+              [45.402, -75.8952], [45.4804, -75.9084], [45.4857, -75.8394], [45.4703, -75.8371], [45.4735, -75.7963],
+              [45.4587, -75.7939], [45.4597, -75.7805], [45.4732, -75.7828], [45.4825, -75.7969], [45.4809, -75.7909],
+              [45.4848, -75.7916], [45.4825, -75.7775], [45.4902, -75.777], [45.4764, -75.7595], [45.4805, -75.7528],
+              [45.4771, -75.7436], [45.4905, -75.7515], [45.4947, -75.7639], [45.5178, -75.7674], [45.5227, -75.7509],
+              [45.5235, -75.7202], [45.547, -75.7235], [45.5625, -75.5418], [45.5768, -75.5443], [45.5773, -75.5375],
+              [45.54, -75.5319], [45.5463, -75.4387], [45.5608, -75.4411], [45.5605, -75.4477], [45.5722, -75.4523],
+              [45.5727, -75.4439], [45.5909, -75.4455], [45.5918, -75.428], [45.5984, -75.4266], [45.599, -75.4202],
+              [45.5933, -75.407], [45.5971, -75.3539], [45.5369, -75.3442], [45.5236, -75.3914], [45.5207, -75.4455],
+              [45.5134, -75.4786], [45.4739, -75.5781], [45.4715, -75.6192], [45.4595, -75.6816], [45.4487, -75.6955],
+              [45.4239, -75.7086], [45.4117, -75.7576], [45.387, -75.7802], [45.3739, -75.8073], [45.374, -75.8378],
+              [45.3844, -75.8687]
+            ]
+          }
+        ],
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Ottawa rate region, + 13% HST; city fee (Ottawa) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -493,12 +519,12 @@
         "booking_fee_tiers": [
           [9999, 2.55]
         ],
-        "trip_fee": 0.25,
+        "trip_fee": 0.28,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Kingston rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Kingston rate region, + 13% HST; city fee (Kingston) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -546,7 +572,7 @@
         "uplift": 0.87,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Windsor rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Windsor rate region, + 13% HST; city fee (Windsor) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
     },
     {
@@ -625,12 +651,70 @@
           [21, 2.06],
           [9999, 2.77]
         ],
+        "trip_fee": 0.35,
         "tax": 0.13,
         "uplift": 1.0,
         "out_of_area_per_km": 0.35,
         "currency": "CAD",
-        "source": "Uber Ontario P2P rate addendum 2024-02-22, Toronto rate region, + 13% HST; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
+        "wait_save": {"range": [0.71, 0.89], "airport_range": [0.84, 0.96], "max_km": 90, "as_of": "2027-01-01",
+          "source": "Uber's one-month route averages, Wait & Save against UberX: 13 ordinary GTA routes of 9 to 30 km, 19 routes of 16 to 88 km from or to Pearson. Longer rides and Lyft not measured"},
+        "source": "Uber Ontario P2P rate addendum 2024-02-22, Toronto rate region, + 13% HST; city fee a middle value (0.07 in Milton to 0.45 in Toronto) from Uber's terms of 2026-11-20; checked once against Uber's own route averages 2026-10-10 (about +/-15%; route list not published in this repo). Rides that end outside this region add $0.35/km for the whole trip"
       }
+    }
+  ],
+  "ride_fee_places": [
+    {
+      "name": "Ottawa airport (YOW)",
+      "airport": true,
+      "app": "Uber",
+      "ride_fees": {"pickup": 4.92, "drop_off": 3.25, "as_of": "2026-11-20", "until": "2027-11-14", "source": "Uber Ontario terms, version of 2026-11-20, section 19 (Uber Electric pays 4.39 and 2.75), before HST: https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf"},
+      "pickup_min_fare": 9.67,
+      "pickup_min_fare_source": "Uber Ontario P2P rate addendum 2024-02-22, Ottawa Region: minimum charge (YOW pickups only), booking fee included",
+      "note": "Lyft publishes no amount, so its price here uses Uber's.",
+      "meet": "Level 1, pillars 12 and 13, on the curb furthest from the terminal (no pickups on Level 3)",
+      "terminals": [{"name": "the terminal", "lat": 45.32204, "lon": -75.66737}],
+      "outline_source": "OpenStreetMap relation 5670500 (ODbL), simplified 2027-01-01",
+      "outline": [
+        [45.32543, -75.66786], [45.32644, -75.66792], [45.33053, -75.67582], [45.33622, -75.68338], [45.33517, -75.68427],
+        [45.33591, -75.68651], [45.33479, -75.6872], [45.336, -75.68912], [45.33553, -75.69035], [45.33395, -75.68928],
+        [45.33225, -75.69334], [45.32935, -75.69334], [45.32458, -75.6896], [45.31439, -75.68598], [45.30146, -75.67889],
+        [45.30509, -75.67027], [45.30169, -75.66842], [45.3104, -75.64723], [45.31466, -75.65301], [45.32628, -75.64108],
+        [45.3273, -75.64205], [45.32664, -75.64759], [45.3277, -75.65001], [45.32613, -75.6535], [45.32777, -75.6558],
+        [45.32635, -75.65776], [45.3272, -75.66089], [45.3248, -75.66628]
+      ]
+    },
+    {
+      "name": "Hamilton airport (YHM)",
+      "airport": true,
+      "app": "Uber",
+      "ride_fees": {"pickup": 3.0, "drop_off": 3.0, "as_of": "2026-11-20", "source": "Uber Ontario terms, version of 2026-11-20, section 20, before HST: https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf"},
+      "note": "Lyft publishes no amount, so its price here uses Uber's.",
+      "meet": "the west end of the terminal sidewalk, after the taxi zone",
+      "terminals": [{"name": "the terminal", "lat": 43.16310, "lon": -79.92631}],
+      "outline_source": "OpenStreetMap way 23906262 (ODbL), simplified 2027-01-01",
+      "outline": [
+        [43.17633, -79.92534], [43.18216, -79.91629], [43.18042, -79.90877], [43.17812, -79.91201], [43.16962, -79.91567],
+        [43.17039, -79.91899], [43.16652, -79.92076], [43.16511, -79.91481], [43.16198, -79.91607], [43.1633, -79.92242],
+        [43.15874, -79.92453], [43.163, -79.94329], [43.17466, -79.93812], [43.17455, -79.93649], [43.17826, -79.95383],
+        [43.18086, -79.95465], [43.18171, -79.95873], [43.1813, -79.9539], [43.18237, -79.95319]
+      ]
+    },
+    {
+      "name": "London airport (YXU)",
+      "airport": true,
+      "app": "Uber",
+      "ride_fees": {"pickup": 3.5, "drop_off": 3.5, "as_of": "2026-11-20", "source": "Uber Ontario terms, version of 2026-11-20, section 21, before HST: https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf"},
+      "note": "Lyft publishes no amount, so its price here uses Uber's.",
+      "meet": "outside the arrivals door, at the north end of the sidewalk",
+      "terminals": [{"name": "the terminal", "lat": 43.02855, "lon": -81.14868}],
+      "outline_source": "OpenStreetMap way 46225505 (ODbL), simplified 2027-01-01",
+      "outline": [
+        [43.01748, -81.14598], [43.0163, -81.1497], [43.02068, -81.15176], [43.02197, -81.14697], [43.02381, -81.14582],
+        [43.02715, -81.14889], [43.02644, -81.15174], [43.02422, -81.15375], [43.03333, -81.15824], [43.03498, -81.15673],
+        [43.03602, -81.158], [43.03289, -81.17012], [43.03505, -81.17037], [43.0435, -81.16453], [43.04599, -81.15584],
+        [43.04114, -81.15322], [43.04788, -81.12942], [43.04266, -81.12688], [43.03794, -81.14261], [43.02311, -81.13419],
+        [43.02123, -81.13428]
+      ]
     }
   ],
   "ride_pricing_outside": {

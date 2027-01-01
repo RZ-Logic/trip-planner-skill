@@ -1,6 +1,6 @@
 ---
 name: trip-planner
-description: Plans trips combining an Uber or Lyft ride with transit by checking every hub in ride range. Use when ride-hail is too pricey, transit alone too slow, or for park and ride, GO or late-night trips. Compares ride-only, ride plus transit and transit-only on arrival time and cost, with fares, backups and the latest time to book, in any city with public timetable data. Also use for day trips and getaways to small towns, beaches and parks, and for drives in your own car. For drives it compares the fastest and the toll-free route (407 ETR toll against minutes saved), gives a leave-by time for a deadline, prices parking near the door for the stay (verified prices ahead of similar unverified ones), plans EV charging stops, and checks parking at a station and taking transit.
+description: Plans trips combining an Uber or Lyft ride with transit by checking every hub in ride range. Use when ride-hail is too pricey, transit alone too slow, or for park and ride, GO, airport or late-night trips. Compares ride-only, ride plus transit and transit-only on arrival time and cost, with fares, backups and the latest time to book, in any city with public timetable data. Also use for day trips and getaways to small towns, beaches and parks, and for drives in your own car. For drives it compares the fastest and the toll-free route (407 ETR toll against minutes saved), gives a leave-by time for a deadline, prices parking near the door for the stay (verified prices ahead of similar unverified ones), plans EV charging stops, and checks parking at a station and taking transit.
 license: "MIT (code); bundled data: see NOTICE"
 compatibility: Python 3.8+ standard library only. Live mode needs network access to download GTFS timetables, plus OSRM or Valhalla driving routes, Nominatim geocoding and the Transitous router (all free, no keys). The driving mode also reads open parking, fuel-price, weather and charger data (free); TOMTOM_API_KEY, ON511_API_KEY, NLR_API_KEY and GOOGLE_PLACES_API_KEY are optional. Without network or code execution, follow references/manual-method.md (drives: references/driving.md).
 metadata:
@@ -52,6 +52,8 @@ Get, or assume and state:
 - Priority: cheapest, fastest, or balanced (default).
 - Constraints: luggage, mobility, max walking, ride app, and how they pay fares (fare card,
   contactless bank card, or cash).
+- From or to an airport: which terminal. Pass that terminal's `lat,lon` (the region notes have Pearson's);
+  the airport's name alone lands in the middle of the airfield.
 
 ## Step 1: Enumerate hubs with the script
 
@@ -98,7 +100,9 @@ Read the output in this order:
    fares).
 3. `BASELINE`: ride all the way; transit only, with its fare, a "ride to that stop instead of walking"
    price, and sometimes "or ride to HUB instead" (a short ride to the same coach or train, often the
-   best plan).
+   best plan). Between the two, when they apply: `PICKUP` and `DROP-OFF` (an airport's ride-hail fee, already
+   in the prices; where to meet the car; a pickup point a walk away without the fee) and `TOLL` (the 407 toll:
+   not in our estimate, but already in the app's price when its route uses the 407, so never add it to a quote).
 4. `NOTE no ride ... gains ...`: recommend transit only, unless riding all the way gains a lot and the
    user values time.
 5. `BEST TRADE-OFFS`: no other hub is both cheaper in ride + fare and earlier (totals within 5% of the
@@ -151,10 +155,15 @@ is the current minute, lead with its backup (depart) or the option with the most
    timetable data, say so.
 2. **Driving time.** The script scales OSRM free-flow times for time of day. Give the user the printed
    drive link to check live traffic; never fetch Google Maps pages yourself.
-3. **Ride price.** Rate-card estimates; a one-off GTHA check (12 routes, list not in the repo) found
-   Uber's published UberX averages within about 10 to 20% (cheaper off-peak and with Wait & Save, more
-   with surge), elsewhere they are rougher. Do not pick between hubs on a gap under the 5% margin.
+3. **Ride price.** Rate-card estimates. Uber's published UberX averages were 0.87x to 1.24x of them on 13 GTA
+   routes (2027-01-01, list not in the repo); at Pearson they were 10 to 15% above them at the median, and up to
+   41% on one route. Elsewhere the estimates are rougher.
+   Surge comes on top. Do not pick between hubs on a gap under the 5% margin.
    Tell the user to open the printed Uber link or the Lyft app before booking.
+   **From an airport,** if they are going to take a ride, have them compare both apps at the terminal and at the
+   `a walk away` point, if one is printed. This does not hold back your recommendation in Step 4. The walk is
+   worth less with bags, in bad weather or late at night. Never promise a saving. An airport outside the
+   region files usually has a fee the estimate leaves out: say so.
 4. **Drop-off.** Highway park-and-ride lots are fine; a bus stop on a highway ramp is not. Check the map.
 
 **No code execution, or the network is blocked?** Follow `references/manual-method.md` and label every
@@ -173,7 +182,7 @@ gains much, plus the short-ride option for luggage). Then a short table:
 | Transit, then a final ride from DROP POINT | ... | ... | rides ... + fare ... | Uber or taxi (phone) |
 
 Always include:
-- The exact hub name for the ride app, and the route plus headsign to board.
+- The exact hub name for the ride app (at an airport the door and zone), and the route plus headsign to board.
 - How to pay the transit leg. Card transfer discounts need the same eligible card or wallet on every
   leg; cash and paper transfers follow the rule the output names. Some operators take no bank-card taps
   or have no card readers (the region notes say which).

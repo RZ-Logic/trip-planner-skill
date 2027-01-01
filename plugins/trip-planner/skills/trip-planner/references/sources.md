@@ -101,9 +101,15 @@ are in range. Ask the user for a dropped pin or `lat,lon`.
   forbid price comparison; Lyft's developer program is closed. Do not scrape app internals.
 - Estimate with the region's rate card (`ride_pricing` in the region JSON), then tell the user to
   confirm in the app. Upfront prices already include sales tax. Off-peak they sit close to the
-  published rate card plus tax (GTHA, one-off check 2026-10-10 on 12 routes whose list is not in this
-  repo: Uber's own averages ran 0.90x to 1.19x of it, about 1.02x on average; Uber's one-month average
+  published rate card plus tax (GTHA, checked 2027-01-01 on 13 routes whose list is not in this repo:
+  Uber's own averages ran 0.87x to 1.24x of it, 1.02x at the median; Uber's one-month average
   per route, and Uber does not say which hours or surcharges it includes); surge raises them.
+- **Ontario rate card and fees**: Uber's Ontario terms for drivers, a PDF. The version of 2024-02-22 is the last
+  one found with base, per-km and per-minute rates. The [version of 2026-11-20](https://tb-static.uber.com/prod/consents/e9c4f373-68c1-4376-ad8b-89af780dfd96/7cf7ffe7-78e5-44d3-9add-c0ffe857e970.pdf)
+  has no rate table, but still sets what is added to a fare: city fees (sections 7 and 8), the out-of-region
+  and Gatineau surcharges (10 and 11), and the airport fees of Ottawa, Hamilton, London and Pearson (19 to 21
+  and 23). Each version has its own address, so look for a newer one at the yearly re-check. Lyft publishes no
+  Ontario airport amounts.
 - **Calibration source**: Uber publishes average UberX prices per city pair (past month):
   `https://www.uber.com/global/en/r/routes/<from>-<state>-<country>-to-<to>-<state>-<country>/`
   (e.g. `milton-on-ca-to-mississauga-on-ca`). Use several pages to fit or check a region's rate card;

@@ -296,5 +296,66 @@ class RateTexts(unittest.TestCase):
         self.assertIn("$3.30 first 2 h, then", pk.describe_rule(rule))
 
 
+def near(lat, lon, arrive, hours):
+    """(find_parking result, warnings) from the bundled places only."""
+    warnings = []
+    return pk.find_parking(lat, lon, arrive, hours * 60, {"offline": True}, warnings), warnings
+
+
+def place(lots):
+    """find_parking sources replaced by hand-made lots: (name, metres north of DEST, rule, kind)."""
+    def curated(lat, lon, arrive, stay_min, holidays, _radius, _warnings, party=None):
+        return [pk.make_lot(n, lat + m / 111320.0, lon, kind, rule, "Town (curated)", "", "curated", (lat, lon), arrive, stay_min,
+                            holidays) for n, m, rule, kind in lots], [], [], []
+    return mock.patch.object(pk, "curated", side_effect=curated)
+
+
+NIGHT_BAN = {"no_parking": [{"days": list(range(7)), "hours": ["02:00", "06:00"], "all_days": True}]}
+
+
+class SearchOutput(unittest.TestCase):
+    def test_no_lot_is_listed_twice(self):
+        spots = [(p["id"], p["match"]["lat"], p["match"]["lon"]) for p in pk.load_places()]
+        for name, lat, lon in spots + [("west of Blue Mountain Village", 44.5018, -80.3165)]:
+            for at in (SAT, SAT_JUL):
+                keys = [(o["name"], o["lat"], o["lon"]) for o in near(lat, lon, at, 5)[0]["options"]]
+                self.assertEqual(len(keys), len(set(keys)), name)
+
+    def test_free_lots_past_the_walk_are_named_once_and_still_offered(self):
+        lots = [("Pay", 300, {"flat": 15.0}, "lot"), ("Resort free", 700, {"free": True}, "resort"),
+                ("Town free", 750, {"free": True}, "lot")]
+        with place(lots):
+            res, warnings = near(DEST[0], DEST[1], WED, 4)
+        self.assertEqual(sorted(o["name"] for o in res["options"]), ["Pay", "Resort free", "Town free"])
+        self.assertTrue(all(o.get("beyond_walk") for o in res["options"] if o["name"] != "Pay"))
+        saving = [w for w in warnings if w.startswith("free parking a longer walk away saves $15.00")]
+        self.assertEqual([saving[0].count(n) for n in ("Resort free", "Town free")], [1, 1])
+
+    def test_lots_that_do_not_fit_are_not_called_missing(self):
+        # St. Jacobs village on a winter night, and Sauble Beach under its 2 h off-season limit
+        for lat, lon, at, hours, why in ((43.537, -80.554, dt.datetime(2027, 1, 2, 22, 0), 12, "no parking"),
+                                         (44.6318, -81.2720, SAT, 4, "max stay 2 h off season")):
+            res, warnings = near(lat, lon, at, hours)
+            self.assertTrue(any(o["cost"] == 0 and o["walk_m"] <= 800 and not o["fits_stay"] for o in res["options"]))
+            text = [w for w in warnings if "widened" in w]
+            self.assertEqual(len(text), 1, warnings)
+            self.assertNotIn("no free or priced parking within", text[0])
+            self.assertIn("does not fit your stay", text[0])
+            self.assertIn(why, text[0])
+
+    def test_what_the_wider_search_found(self):
+        with place([("Near", 100, dict(NIGHT_BAN, hourly=2.0), "lot"), ("Far", 900, {"flat": 9.0}, "lot")]):
+            res, w = near(DEST[0], DEST[1], WED.replace(hour=22), 8)
+            self.assertEqual(res["options"][0]["name"], "Far")
+            self.assertIn("Near: no parking 02:00 to 06:00 during your stay", w[0])
+            self.assertNotIn("nothing", w[0])
+            self.assertEqual(near(DEST[0], DEST[1], WED, 4)[1], [])       # fits by day: nothing to say
+        with place([("Near", 100, dict(NIGHT_BAN, hourly=2.0), "lot"), ("Far", 900, dict(NIGHT_BAN, flat=9.0), "lot")]):
+            self.assertIn("nothing with a known price there fits it either", near(DEST[0], DEST[1], WED.replace(hour=22), 8)[1][0])
+        with place([("Far", 900, {"flat": 9.0}, "lot")]):
+            self.assertEqual(near(DEST[0], DEST[1], WED, 4)[1],
+                             ["no free or priced parking within 800 m walk; widened the search to 1500 m"])
+
+
 if __name__ == "__main__":
     unittest.main()

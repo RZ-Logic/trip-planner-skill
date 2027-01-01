@@ -1718,6 +1718,8 @@ def make_lot(name, lat, lon, kind, rule, source, source_url, confidence, dest, a
         hit = no_parking_hit(r, arrive, stay_min, holidays)
         if hit:
             unfit = "no parking %s during your stay" % hit
+        elif r.get("off_season_max_stay_min") and "max off season" in basis:
+            unfit = "max stay %s off season, shorter than your stay" % dur_text(r["off_season_max_stay_min"])
         elif r.get("max_stay_min"):
             unfit = "max stay %s, shorter than your stay" % dur_text(r["max_stay_min"])
     return {"name": name, "lat": round(lat, 6), "lon": round(lon, 6), "walk_m": walk_m, "walk_min": walk_min,
@@ -3301,11 +3303,17 @@ def find_parking(lat, lon, arrive, stay_min, opts, warnings):
     radius = max_walk
     pool = dedupe(within(radius), c.get("dedupe_m", 60))
     if not any(usable(x) for x in pool) and wide > max_walk:
+        unfit = sorted((x for x in pool if x["cost"] is not None and not x["fits_stay"] and not x.get("_far")), key=rank_key)
         flagged = any(x["cost"] is not None and x["fits_stay"] and x.get("maybe_closed") for x in pool)
         radius = wide
         pool = dedupe(within(radius), c.get("dedupe_m", 60))   # the flagged walkable lots stay in the pool
         if flagged:
             warnings.append("priced lots within %d m may have closed; widened the search to %d m" % (max_walk, wide))
+        elif unfit:     # there is parking close by, but not for this stay: say so, with the reason
+            why = list(dict.fromkeys("%s: %s" % (x["name"], x["unfit_reason"]) for x in unfit if x.get("unfit_reason")))[:2]
+            warnings.append("the free or priced parking within %d m walk does not fit your stay%s; widened the search to %d m%s" % (
+                max_walk, " (%s)" % "; ".join(why) if why else "", wide,
+                "" if any(usable(x) for x in pool) else ", and nothing with a known price there fits it either"))
         elif any(x["cost"] is not None for x in pool):
             warnings.append("no free or priced parking within %d m walk; widened the search to %d m" % (max_walk, wide))
         else:
@@ -3317,15 +3325,16 @@ def find_parking(lat, lon, arrive, stay_min, opts, warnings):
         saving_min = float(c.get("free_alt_min_saving", 10.0))
         if cheapest is not None and cheapest > saving_min and not any(x["cost"] == 0 and not x.get("_unverified_free")
                                                                       and not x.get("_far") for x in pool):
-            have = set(id(x) for x in pool)
+            have = set((x["name"], x["lat"], x["lon"]) for x in pool)    # dedupe returns copies of the lots
             extra = []
             for x in sorted(all_lots, key=lambda y: y["walk_m"]):
-                if id(x) in have or not x["source"].endswith("(curated)") or x["cost"] != 0 or not x["fits_stay"] \
+                if not x["source"].endswith("(curated)") or x["cost"] != 0 or not x["fits_stay"] \
                         or x.get("_unverified_free") or not (max_walk < x["walk_m"] <= wide):
                     continue
                 x["_far"] = True
-                pool.append(x)
                 extra.append(x)
+                if (x["name"], x["lat"], x["lon"]) not in have:     # a park or resort lot is listed already
+                    pool.append(x)
             if extra:
                 warnings.append("free parking a longer walk away saves %s over the cheapest closer option: %s" % (
                     dc.money(cheapest), ", ".join("%s (%d min, %d m)" % (x["name"], x["walk_min"], x["walk_m"]) for x in extra[:3])))

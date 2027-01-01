@@ -41,6 +41,33 @@ and free hours written after the price ("$3/hr, 2 hours free") read only when th
   "free" and its days hid the free days, and they were read as the paid days. They now price Monday to
   Friday and are free on the weekend, as "$2/hr, free on weekends" already was.
 
+Added 2027-01-01, from a check of where ride-hail apps charge more for a pickup (tests: 1373 now, on Python 3.8
+and 3.14):
+
+- **Airport fees.** Rides that start or end at Pearson, Ottawa, Hamilton or London airport now include Uber's
+  pickup or drop-off fee (Pearson $5.67 and $5.03 plus HST, from Uber's terms of 2026-11-20), and a `PICKUP` or
+  `DROP-OFF` line says so, with where to meet the car. At Pearson Terminal 3 the output also prices the ride from
+  a hotel 8 minutes' walk away, off airport land. Before, a ride from Pearson was priced about $6 too low, and one
+  from the other three $3 to $6. Rides from Ottawa to Gatineau add Uber's $5; before, nothing was added. Every
+  ride price that holds such a fee names it. A trip that starts or ends on airport land away from the terminals,
+  which is where an airport's name alone lands, now gets a warning with their coordinates. A walk between
+  Pearson's terminals, for example from Terminal 3 to the UP Express, now names the free train.
+- **407 tolls on rides.** When the fastest route of the whole ride takes the 407, a `TOLL` line gives the toll. Our
+  estimate leaves it out; the app's own price includes it when the app plans that road. This asks the routing
+  server for one more route, and only for a trip that could use the 407.
+- **407 ETR 2027 rates.** Trips from 2027-01-01 use the 2027 chart, camera charge ($5.40) and account fee
+  ($5.10); trips in 2026 keep the 2026 chart. The new rates per km are 10 to 20% higher. A round trip that comes
+  back in another calendar month now counts the account fee for both months.
+- **City fees.** The per-trip city fee now follows Uber's 2026 terms per area. Toronto-area rides had none, and
+  six of the other seven areas had an old amount. It is a flat amount on top of the fare: the minimum fare no
+  longer absorbs it, and the upfront-price adjustment (Ottawa and Windsor) no longer scales it. A rate card with
+  no city fee of its own does not take another area's.
+- **Wait & Save.** In the Toronto area the ride-all line gives a range for Uber's cheaper, longer-wait product, for
+  rides up to 90 km (about the longest measured). With a deadline it adds that such a ride has to be booked well
+  before the time shown.
+- **Short ride to the first stop.** Its price now uses both end points, so the out-of-region surcharge and airport
+  fees count there too. None is offered between two points of the same airport.
+
 ## 1.0.0 (2026-10-24)
 
 **Review:** an outside AI review of 0.9.9 (Muse) made 173 claims; verifiers checked each one against the code

@@ -89,6 +89,11 @@ within one zone is 4.40. Square One and Mississauga City Centre are the same GO 
   3.75; YRT 4.24 / 4.65 / 4.65; DRT 3.84 / 4.85 / 4.85; TTC 3.30 / 3.30 / 3.35; Milton 4.50 cash or
   3.85 Token Transit app. `gtha.json` holds these as `card`, `contactless` and `cash`; the script picks
   one with `--payment`. A bank-card tap gets the same transfers as PRESTO but often the cash price.
+- **Not PRESTO:** Grand River Transit (Kitchener, Waterloo, Cambridge; buses and ION light rail) is 4.00 cash or
+  3.00 with the GRT Pay app or an EasyGO card, and one fare covers buses and trains for 2 hours. Guelph Transit is
+  3.50 cash or 2.95 with its OnYourWay card, good for 90 minutes. Neither takes PRESTO or a bank-card tap on the
+  bus; ION station machines sell the 4.00 ticket for cash, credit or debit. Both refund the local fare when you
+  connect with GO, but only after you link their own card to the program, so the script does not count it.
 - **Milton Transit has no PRESTO or card readers.** Pay cash, a ticket or Token Transit; a PRESTO or
   bank card is only *shown* to the driver as proof for the free GO connection.
 

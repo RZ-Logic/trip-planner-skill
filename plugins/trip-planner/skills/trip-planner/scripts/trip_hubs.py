@@ -350,7 +350,9 @@ def uber_link(a, b, name):
 
 # --------------------------------------------------------------------------- time zones
 # zoneinfo needs a tz database, which Windows Python lacks unless `tzdata` is installed.
-# The table below covers common transit cities so offsets stay right without it.
+# The table below covers common transit cities so offsets stay right without it. Rule "na26": British Columbia,
+# Alberta, the Northwest Territories and Manitoba put the clock forward in March 2026 for the last time and stay on
+# that offset (IANA releases 2026b to 2026e).
 
 TZ_TABLE = {
     "America/St_Johns": (-3.5, "na"), "America/Halifax": (-4, "na"), "America/Moncton": (-4, "na"),
@@ -358,11 +360,11 @@ TZ_TABLE = {
     "America/Detroit": (-5, "na"), "America/Indiana/Indianapolis": (-5, "na"),
     "America/Kentucky/Louisville": (-5, "na"), "America/Nipigon": (-5, "na"), "America/Thunder_Bay": (-5, "na"),
     "US/Eastern": (-5, "na"), "EST5EDT": (-5, "na"),
-    "America/Chicago": (-6, "na"), "America/Winnipeg": (-6, "na"), "US/Central": (-6, "na"), "CST6CDT": (-6, "na"),
+    "America/Chicago": (-6, "na"), "America/Winnipeg": (-6, "na26"), "US/Central": (-6, "na"), "CST6CDT": (-6, "na"),
     "America/Regina": (-6, None), "America/Mexico_City": (-6, None), "America/Guatemala": (-6, None),
-    "America/Denver": (-7, "na"), "America/Edmonton": (-7, "na"), "America/Boise": (-7, "na"),
+    "America/Denver": (-7, "na"), "America/Edmonton": (-7, "na26"), "America/Boise": (-7, "na"),
     "US/Mountain": (-7, "na"), "MST7MDT": (-7, "na"), "America/Phoenix": (-7, None),
-    "America/Los_Angeles": (-8, "na"), "America/Vancouver": (-8, "na"), "US/Pacific": (-8, "na"),
+    "America/Los_Angeles": (-8, "na"), "America/Vancouver": (-8, "na26"), "US/Pacific": (-8, "na"),
     "PST8PDT": (-8, "na"), "America/Anchorage": (-9, "na"), "Pacific/Honolulu": (-10, None),
     "America/Puerto_Rico": (-4, None), "America/Bogota": (-5, None), "America/Lima": (-5, None),
     "America/Panama": (-5, None), "America/Sao_Paulo": (-3, None), "America/Argentina/Buenos_Aires": (-3, None),
@@ -390,9 +392,9 @@ TZ_TABLE = {
     "UTC": (0, None), "Etc/UTC": (0, None), "GMT": (0, None),
     # old link names some feeds still declare (OC Transpo: Canada/Eastern)
     "Canada/Newfoundland": (-3.5, "na"), "Canada/Atlantic": (-4, "na"), "Canada/Eastern": (-5, "na"),
-    "Canada/Central": (-6, "na"), "Canada/Saskatchewan": (-6, None), "Canada/Mountain": (-7, "na"),
-    "Canada/Yukon": (-7, None), "Canada/Pacific": (-8, "na"), "America/Whitehorse": (-7, None),
-    "America/Yellowknife": (-7, "na"), "US/Michigan": (-5, "na"), "US/East-Indiana": (-5, "na"),
+    "Canada/Central": (-6, "na26"), "Canada/Saskatchewan": (-6, None), "Canada/Mountain": (-7, "na26"),
+    "Canada/Yukon": (-7, None), "Canada/Pacific": (-8, "na26"), "America/Whitehorse": (-7, None),
+    "America/Yellowknife": (-7, "na26"), "US/Michigan": (-5, "na"), "US/East-Indiana": (-5, "na"),
     "US/Arizona": (-7, None), "US/Alaska": (-9, "na"), "US/Hawaii": (-10, None),
 }
 RULE_ALIASES = {"north_america": "na", "na": "na", "eu": "eu", "au": "au", "nz": "nz"}
@@ -417,6 +419,8 @@ def _dst_active_utc(utc, std, rule):
         s = dt.datetime.combine(_nth_sunday(y, 3, 2), dt.time(2)) - std_td
         e = dt.datetime.combine(_nth_sunday(y, 11, 1), dt.time(2)) - std_td - h
         return s <= utc < e
+    if rule == "na26":
+        return utc >= dt.datetime(2026, 3, 8, 2) - std_td or _dst_active_utc(utc, std, "na")
     if rule == "eu":   # last Sun Mar 01:00 UTC -> last Sun Oct 01:00 UTC
         s = dt.datetime.combine(_last_sunday(y, 3), dt.time(1))
         e = dt.datetime.combine(_last_sunday(y, 10), dt.time(1))
@@ -450,7 +454,10 @@ def _zoneinfo(tzname):
     if tzname not in _ZONES:
         try:
             from zoneinfo import ZoneInfo
-            _ZONES[tzname] = ZoneInfo(tzname)
+            _ZONES[tzname] = z = ZoneInfo(tzname)
+            std, rule = TZ_TABLE.get(tzname, (0, None))
+            if rule == "na26" and dt.datetime(2026, 12, 1, tzinfo=z).utcoffset() != dt.timedelta(hours=std + 1):
+                _ZONES[tzname] = None   # a database from before these clocks stopped changing: use the table
         except Exception:  # noqa: BLE001
             _ZONES[tzname] = None
     return _ZONES[tzname]
@@ -514,12 +521,17 @@ def parse_when(text, tzname, region, warnings):
     return dt.datetime.strptime(txt, "%Y-%m-%d %H:%M")
 
 
-def same_clock(tz_a, tz_b):
-    """True when two IANA zones keep the same clock (e.g. Toronto and New York)."""
-    if tz_a == tz_b:
-        return True
+def same_clock(tz_a, tz_b, *days):
+    """True when two IANA zones keep the same clock: on each of the dates given, else all year round (Toronto and
+    New York). Zones can share a clock for part of the year only (Winnipeg and Toronto in winter, from 2026)."""
     a, b = TZ_TABLE.get(tz_a), TZ_TABLE.get(tz_b)
-    return bool(a and b and a == b)
+    if tz_a == tz_b or (a and a == b):
+        return True
+    for d in days:
+        x, y = (offset_at_local(dt.datetime.combine(d, dt.time(12)), z, None) for z in (tz_a, tz_b))
+        if x[0] != y[0] or "machine clock" in (x[1], y[1]):
+            return False
+    return bool(days)
 
 
 def clockless_zone(tz):
@@ -1886,7 +1898,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
     days = [day - dt.timedelta(days=1), day, day + dt.timedelta(days=1)]
     shifts = [0, 0, 0]   # per service day, so a window across a clock change stays right
     feed_tz, run_fix = tz, None
-    if tz and local_tz and not same_clock(tz, local_tz):
+    if tz and local_tz and not same_clock(tz, local_tz, *days):
         noon = dt.datetime.combine(day, dt.time(12))
         unknown = [z for z, reg in ((local_tz, region), (tz, None))
                    if offset_at_local(noon, z, reg)[1] == "machine clock"]
@@ -3772,7 +3784,7 @@ def plan(args):
             warnings.append("large (national/intercity) feeds not loaded, most relevant first: %s" % "; ".join(
                 "%s=%s (%s)" % (h["id"], h["urls"][0], h["provider"]) for h in rest[:8]))
     tzs = sorted(net.timezones)
-    if any(not same_clock(tzs[0], z) for z in tzs[1:]):
+    if any(not same_clock(tzs[0], z, day) for z in tzs[1:]):
         warnings.append("feeds use different time zones %s; times assume one local clock" % tzs)
     if not net.conns:
         # the probe hosts answered but a feed's every download failed on the network: the feed hosts are blocked

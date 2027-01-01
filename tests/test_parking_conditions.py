@@ -160,5 +160,141 @@ class ParkAndRideFeeConditions(unittest.TestCase):
         self.assertNotIn("\x1b", self.park(WED, 8, fee="yes", charge="$5/day\x1b[2J")["text"])
 
 
+class RateTexts(unittest.TestCase):
+    """Rate texts from open data and OpenStreetMap, priced for stays on Wednesday Jan 6 and the weekend after it."""
+
+    def check(self, rows):
+        for text, at, hours, want in rows:
+            with self.subTest(text=text, at=str(at), hours=hours):
+                cost, fits = price(text, at, hours)
+                self.assertEqual(cost if fits else "closed", want)
+
+    def test_evening_price_beside_an_hourly_rate(self):
+        """An evening or overnight price must not make the daytime free."""
+        self.check([
+            ("$5/hour, $20 max, $10 flat 6pm-6am", WED, 4, 20.0),
+            ("$5/hour, $20 max, $10 flat 6pm-6am", WED, 2, 10.0),
+            ("$5 per hour; evening flat rate $12 (6pm to 6am)", WED, 2, 10.0),
+            ("$5/hr. Evenings $10 (6pm-12am)", WED, 2, 10.0),
+            ("$5/hr. Evenings $10 (6pm-12am)", WED.replace(hour=19), 2, 10.0),
+            ("$5/hour, $10 max 6pm-6am", WED, 2, 10.0), ("$5/hr, $3/hr 6pm-6am", WED, 2, 10.0),
+            ("$5/hr, $3/hr 6pm-6am", WED.replace(hour=19), 2, 6.0),
+            ("$0.75 per 15 min, $9 max until 6pm, $5 max 6pm-6am", WED, 4, 9.0),
+            ("$5/hr, $10 flat 6pm-6am, free Sundays", SUN, 2, 0.0),
+            ("$5/hr, $10 flat 6pm-6am, free Sundays", WED, 2, 10.0)])
+
+    def test_daytime_prices_do_not_start_charging_evenings(self):
+        self.check([
+            ("$2/hr, $10 max 8am-6pm", WED.replace(hour=19), 2, 0.0),
+            ("$2/hr, $10 max 8am-6pm", WED, 2, 4.0),
+            ("$3/hr 7am-7pm, $8 flat 7pm-7am", WED, 4, 12.0),
+            ("$3/hr, $10 after 5pm", WED, 4, 12.0),
+            ("$5 after 6pm", WED, 2, None),
+            ("$2/hr, 6pm-midnight", WED, 2, 0.0), ("$5/hr 8am-6pm, $3/hr 6pm-6am", WED, 2, 10.0)])
+
+    def test_closed_hours_are_not_paid_hours(self):
+        late = WED.replace(hour=22)
+        self.check([
+            ("$4/hr, $16 max, closed 2am-6am", WED, 4, 16.0),
+            ("$3/hr, closed midnight to 6am", WED, 2, 6.0),
+            ("$3/hr, closed midnight to 6am", late, 4, "closed"),
+            ("$3/hr, $12 max. Lot closed 11pm-6am", WED, 2, 6.0),
+            ("$2/hr, no parking 2am-6am", WED, 2, 4.0),
+            ("$2/hr, no parking 2am-6am", late, 8, "closed"),
+            ("$2/hr, 2am-6am closed", WED, 2, 4.0),
+            ("$2/hr, 2am-6am closed", late, 8, "closed"),
+            ("$4/hr, reserved for permit holders 8am-4pm", WED, 2, "closed"),
+            ("$4/hr, reserved for permit holders 8am-4pm", WED.replace(hour=17), 2, 8.0),
+            ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", WED, 2, 4.0),
+            ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", WED.replace(hour=15), 2, "closed"),
+            ("$2/hr, no parking 7am-9am and 4pm-6pm Mon-Fri", SAT.replace(hour=15), 2, 4.0),
+            ("Closed 2am-6am, 8am-6pm $2/hr", WED, 2, 4.0), ("Closed 2am-6am, 8am-6pm $2/hr", WED.replace(hour=19), 2, 0.0),
+            ("$2/hr, closed Mon-Fri 7am-9am", WED, 2, 4.0),
+            ("$2/hr, closed Mon-Fri 7am-9am", WED.replace(hour=8), 2, "closed"),
+            ("$2/hr, closed Mon-Fri 7am-9am", SAT.replace(hour=8), 2, 4.0),
+            ("$2/hr, closed 7am-9am Mon-Fri", SAT.replace(hour=8), 2, 4.0),
+            ("$2/hr, closed 7am-9am Mon-Fri", WED, 2, 4.0)])
+
+    def test_closed_days(self):
+        self.check([(text, at, 2, want) for text, days in (
+            ("$2/hr, closed Sundays", "sun"), ("$2/hr, closed on weekends", "both"), ("$2/hr, Sundays closed", "sun"),
+            ("$2/hr; Sa,Su closed", "both"), ("$2/hr, closed Sat and Sun", "both"))
+            for at, want in ((WED, 4.0), (SAT, "closed" if days == "both" else 4.0), (SUN, "closed"))])
+        self.check([("$2/hr 8am-6pm, closed Sundays", WED, 2, 4.0), ("$2/hr 8am-6pm, closed Sundays", SUN, 2, "closed"),
+                    ("Mon-Sat 8am-6pm $2/hr, closed Sundays", SAT, 2, 4.0)])
+
+    def test_except_days_are_unpaid(self):
+        self.check([("$2/hr except Sundays", WED, 2, 4.0), ("$2/hr except Sundays", SUN, 2, 0.0),
+                    ("$10 per day except weekends", WED, 2, 10.0), ("$10 per day except weekends", SAT, 2, 0.0),
+                    ("$2/hr 8am-6pm except Sundays", SAT, 2, 4.0), ("$2/hr 8am-6pm except Sundays", SUN, 2, 0.0)])
+        self.assertEqual(price("$2/hr except holidays", WED, 2, ("2027-01-06",)), (0.0, True))
+        self.assertEqual(price("$2/hr except holidays", WED, 2), (4.0, True))
+
+    def test_texts_near_a_closing_time_that_must_not_change(self):
+        self.check([("$2/hr, no overnight parking", WED, 4, 8.0), ("$2/hr, no overnight parking", WED.replace(hour=22), 8, "closed"),
+                    ("$2/hr 8am-6pm", WED, 4, 8.0), ("$2/hr 8am-6pm", WED.replace(hour=19), 4, 0.0),
+                    ("$2/hr Mon-Sat", SUN, 4, None), ("Enclosed garage, $2/hr 8am-6pm", WED, 4, 8.0),
+                    ("$2/hr Mon-Sat 8am-6pm", SUN, 4, 0.0)])
+        self.assertTrue(price("$2/hr, no parking fee after 6pm", WED.replace(hour=19), 2)[1])   # free then, not closed
+
+    def test_a_free_city_lot_keeps_its_posted_closing_hours(self):
+        layer = next(x for x in pk.cfg()["city_layers"] if x["id"] == "mississauga")
+        rule = pk.layer_rule(layer, {"PaidOrFree": "Free", "MaxTime": "3 Hr Parking Maximum, (No Parking 3am-7am)"})[0]
+        self.assertEqual(pk.price_rule(rule, WED, 120)[::2], (0.0, True))
+        self.assertEqual(pk.price_rule(rule, WED.replace(hour=22), 480)[::2], (0.0, False))
+        self.assertEqual(pk.layer_rule(layer, {"PaidOrFree": "Free"})[0], {"free": True})
+
+    def test_a_maximum_for_each_day_group(self):
+        at8, sat8 = WED.replace(hour=8), SAT.replace(hour=8)
+        self.check([
+            ("Mon-Fri $4/hr max $24; Sat-Sun $2/hr max $10", at8, 10, 24.0),
+            ("Mon-Fri $4/hr max $24; Sat-Sun $2/hr max $10", sat8, 10, 10.0),
+            ("$2/hr Mon-Fri, $10 max; $1/hr Sat-Sun, $5 max", at8, 9, 10.0),
+            ("$2/hr Mon-Fri, $10 max; $1/hr Sat-Sun, $5 max", sat8, 9, 5.0),
+            ("Weekdays $4/hr, $24 max; weekends $2/hr, $10 max", at8, 10, 24.0),
+            ("Weekdays $4/hr, $24 max; weekends $2/hr, $10 max", sat8, 10, 10.0),
+            # one maximum is shared, and a maximum beside its own hours stays there
+            ("Mon-Fri $2/hr, Sat-Sun $1/hr, $10 max", at8, 9, 10.0),
+            ("Mon-Fri $2/hr, Sat-Sun $1/hr, $5 max", sat8, 9, 5.0),
+            ("Mon-Fri 8am-6pm $4/hr max $24; Sat-Sun 9am-5pm $2/hr max $10", at8, 10, 24.0),
+            ("Mon-Fri 8am-6pm $4/hr max $24; Sat-Sun 9am-5pm $2/hr max $10", sat8, 10, 10.0)])
+
+    def test_free_first_hours_on_some_days_only(self):
+        self.check([
+            ("$2/hr, first hour free on Sundays", WED, 2, 4.0), ("$2/hr, first hour free on Sundays", SUN, 2, 2.0),
+            ("$3/hr, first hour free Mon-Fri", SAT, 2, 6.0), ("$3/hr, first hour free Mon-Fri", SAT, 5, 15.0),
+            ("$3/hr, first hour free Mon-Fri", WED, 2, 3.0), ("$3/hr, first hour free weekdays", SAT, 2, 6.0),
+            ("$3/hr, first hour free weekdays", SAT, 1, 3.0), ("$3/hr, first hour free weekdays", WED, 1, 0.0),
+            ("First 2 hours free on weekends, $3/hr", WED, 2, 6.0), ("First 2 hours free on weekends, $3/hr", SAT, 3, 3.0),
+            ("$2/hr, Sundays first hour free", WED, 2, 4.0), ("$2/hr, Sundays first hour free", SUN, 2, 2.0),
+            ("$2/hr Mon-Fri first hour free", WED, 2, 2.0), ("$2/hr Mon-Fri first hour free", SAT, 2, None),
+            ("$2/hr, 2 hours free Sundays", WED, 3, 6.0), ("$2/hr, 2 hours free Sundays", SUN, 3, 2.0),
+            # no days named, or a paid window with its own hours
+            ("$2/hr, first hour free", SAT, 2, 2.0), ("First 2 hours free, $3/hr", WED, 3, 3.0),
+            ("$2/hr Mon-Fri 8am-6pm, first hour free", WED, 2, 2.0), ("$2/hr Mon-Fri 8am-6pm, first hour free", SAT, 2, 0.0),
+            ("$2/hr, free 24 hours on weekends", SAT, 2, 0.0)])
+
+    def test_a_first_block_of_hours(self):
+        tag = "First 2 Hours 3.30 CAD, then 1.70 CAD per half hour, up to a daily maximum of 14.75 CAD. Free on Sundays"
+        self.check([
+            (tag, WED, 1, 3.3), (tag, WED, 2, 3.3), (tag, WED, 2.5, 5.0), (tag, WED, 4, 10.1), (tag, WED, 10, 14.75),
+            (tag, SUN, 4, 0.0), (tag, WED, 24, 29.5),
+            ("$5 first 2 hours, $2 each additional hour", WED, 2, 5.0),
+            ("$5 first 2 hours, $2 each additional hour", WED, 4, 9.0),
+            ("$5 for the first 2 hours, then $2/hr", WED, 3, 7.0), ("First hour $5, then $3/hr", WED, 3, 11.0),
+            ("First half hour $2, then $1.50 per half hour", WED, 1, 3.5),
+            ("First 2 hours $5, then $2/hr, Mon-Fri 8am-6pm", WED.replace(hour=7), 4, 7.0),
+            ("First 2 hours $5, then $2/hr, Mon-Fri 8am-6pm", WED.replace(hour=19), 4, 0.0),
+            ("First hour $5, max $20", WED, 1, 5.0), ("First hour $5, max $20", WED, 4, 20.0),
+            ("First 2 hours $3.30", WED, 2, 3.3), ("First 2 hours $3.30", WED, 4, None),
+            # other first hours keep their meaning
+            ("$5 first hour, $2 each additional hour", WED, 3, 9.0), ("$5 1st hour, $3/hr after", WED, 2, 8.0),
+            ("First hour FREE. $1 per 1/2 hour. $9 Daily.", WED, 2, 2.0),
+            ("First 15 min free, 5.50 CAD/30 min, 2.25 CAD/30 min subsequent, 12.25 CAD/day max", WED, 1, 11.0),
+            ("2 hours free, then $3/hr", WED, 3, 3.0)])
+        rule, _n = pk.parse_rate_text(tag)
+        self.assertIn("$3.30 first 2 h, then", pk.describe_rule(rule))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -74,6 +74,14 @@ SEPARATE_WORDS = PERF_WORDS | {"clubman", "countryman", "paceman"}
 # a designator such as '300e' or '450h': when no rating carries it, the car is not in the ratings
 DESIGNATOR = re.compile(r"^\d{2,3}[a-z]{1,2}$")
 
+# an engine size as typed: '3.6L', '2.0T', and Subaru's, Nissan's and Mazda's '2.5i', '3.6R', '2.0XT', '3.5SR'
+ENGINE = re.compile(r"^(\d\.\d)([lt]|i|r|sr?|xt?)?$")
+# the battery words of an EV's name, as NRCan and owners write them; always read with the 'range' that follows
+RANGE_WORDS = {"standard": "standard", "std": "standard", "extended": "extended", "ext": "extended",
+               "long": "long", "max": "max"}
+RANGE_SHORT = {"sr": "standard", "sr+": "standard", "lr": "long", "er": "extended"}
+WIDE_RANGE = 1.25   # versions of one EV whose ranges differ by more than this are different cars for a trip
+
 DRIVE_WORDS = {"awd", "4wd", "4x4", "quattro", "4motion", "xdrive", "4matic", "4matic+", "all4", "e4orce",
                "shawd", "awdi", "allwheel", "4x4i"}
 TWO_WD_WORDS = {"2wd", "fwd", "rwd", "4x2", "sdrive"}
@@ -488,9 +496,10 @@ def parse_query(text):
             q["year"] = int(w)
             after_engine = False
             continue
-        m = re.match(r"^(\d\.\d)\s*[lt]?$", w)   # '3.6L', '3.6', '2.0T'
+        m = ENGINE.match(w)
         if m and q["engine"] is None:
             q["engine"] = float(m.group(1))
+            q["engine_tok"] = _norm_token(w)
             after_engine = True
             continue
         if w == "l" and after_engine:   # '3.6 L'
@@ -1046,7 +1055,8 @@ def lookup(text, warnings, allow_download=True):
     Hybrid, plug-in, electric and diesel words pick that powertrain; without them plain gas wins and the
     other powertrains are listed in "alternatives". Engine size (3.5L) and AWD/4WD words narrow the
     variants. Plug-in hybrids return gasoline-mode L/100 km. Figures are the median across the variants
-    left, with their combined min and max in "range"."""
+    left, with their combined min and max in "range"; an EV's all come from one listed version, the median by
+    range (the shorter of two), with low confidence when the versions' ranges differ widely."""
     if warnings is None:
         warnings = []
     text = (text or "").strip()
@@ -1193,7 +1203,8 @@ def lookup(text, warnings, allow_download=True):
     if q["engine"] is not None:
         e = [r for r in picked if r.engine is not None and abs(r.engine - q["engine"]) < 0.05]
         if e:
-            picked, engine = e, q["engine"]
+            # 2010-era ratings name the trim ('Impreza 2.5i'): keep those rows when there are any
+            picked, engine = [r for r in e if q["engine_tok"] in r.toks] or e, q["engine"]
         else:
             engs = sorted(set(r.engine for r in picked if r.engine))
             warnings.append("no %.1fL engine in the %d %s ratings (%s); used all engines"
@@ -1229,7 +1240,33 @@ def lookup(text, warnings, allow_download=True):
             picked, drive = d, q.get("drive_word") or q["drive"].upper()
         else:
             warnings.append("no %s variant listed; used all" % q["drive"].upper())
-    ignored = []
+    ignored, guess = [], False
+    size, left = _range_phrase(left, picked) if kind == "e" else (None, left)
+    if size:
+        t = _range_rows(picked, size)
+        if t:
+            if len(t) < len(picked):
+                notes.append("%s range" % size)
+            picked = t
+            words.append(next((m.group(0) for m in (re.search(r"\b\w+\s+range\b", x.model, re.I) for x in t) if m),
+                              "%s Range" % size.capitalize()))
+        elif size == "standard":
+            rwd = [x for x in picked if x.drive == "2wd" and "long" not in x.toks] if picked[0].make == "Tesla" else []
+            name = "%d %s %s" % (year, picked[0].make, family_display(picked[0].model))
+            if rwd:   # Tesla's Standard Range became the plain rear-wheel-drive car
+                picked, drive = rwd, "RWD"
+                left = [x for x in left if x != "plus"]
+                warnings.append("NRCan lists no %s Standard Range; used the rear-wheel-drive version" % name)
+            else:
+                low = min((x for x in picked if x.range_km), key=lambda x: x.range_km, default=None)
+                if low:
+                    others = [x for x in picked if x is not low]
+                    picked, guess = [low], True
+                    warnings.append("NRCan lists no %s Standard Range; used its shortest-range version, %s (%d km), "
+                                    "and yours may go less far: pass --battery-kwh with your car's usable battery"
+                                    % (name, low.model, low.range_km))
+        else:
+            ignored.append("%s range" % size)
     for tk in left:
         if tk in STOP_WORDS:
             continue
@@ -1261,9 +1298,18 @@ def lookup(text, warnings, allow_download=True):
 
     nvar = sum(r.n for r in picked)
     combs = [r.comb for r in picked]
+    one, versions, wide = None, [], False
+    if kind == "e" and all(r.range_km for r in picked):
+        # an EV's figures come from one listed car, never from the middle of two: the median by range, of an even
+        # number the shorter one
+        versions = sorted(picked, key=lambda r: (r.range_km, r.model))
+        one = versions[(len(versions) - 1) // 2]
+        wide = versions[-1].range_km > WIDE_RANGE * versions[0].range_km
     city = _wmedian((r.city, r.n) for r in picked)
     hwy = _wmedian((r.hwy, r.n) for r in picked)
     comb = _wmedian((r.comb, r.n) for r in picked)
+    if one:
+        city, hwy, comb = one.city, one.hwy, one.comb
     fuel_w = {}
     for r in picked:
         fuel_w[r.fuel] = fuel_w.get(r.fuel, 0) + r.n
@@ -1275,6 +1321,13 @@ def lookup(text, warnings, allow_download=True):
     picked_txt = "one variant" if nvar == 1 else "median of %d variants" % nvar
     if notes:
         picked_txt += " matching '%s'" % " ".join(notes)
+    if wide:
+        picked_txt = "%s, one of %d variants" % (one.model, nvar)
+        warnings.append("the %s comes in versions of %d to %d km: used the %s (%d km); if yours is another, "
+                        "give its full name" % (_label(year, versions, kinds_present, key=q.get("_key")),
+                                                versions[0].range_km, versions[-1].range_km, one.model, one.range_km))
+    elif one and len(versions) == 2 and versions[0].range_km != versions[1].range_km:
+        picked_txt = picked_txt.replace("median of", "shorter-range one of", 1)
     if len(fuel_w) > 1:
         picked_txt += "; %s fuel for %d of %d" % (FUEL_NAME[fuel], fuel_w[fuel], nvar)
     out = {
@@ -1292,11 +1345,11 @@ def lookup(text, warnings, allow_download=True):
         "alternatives": [], "range_km": None,
         "source": "NRCan Fuel Consumption Ratings, model year %d" % year,
         "source_url": _source_for(year, kind),
-        "confidence": "high",
+        "confidence": "high", "year_from": year_note,
     }
     if kind == "e":
         rk = [(r.range_km, r.n) for r in picked if r.range_km]
-        out["range_km"] = int(_wmedian(rk)) if rk else None
+        out["range_km"] = one.range_km if one else int(_wmedian(rk)) if rk else None
     if kind == "p":
         ek = [(r.e_kwh, r.n) for r in picked if r.e_kwh]
         er = [(r.e_range, r.n) for r in picked if r.e_range]
@@ -1336,6 +1389,8 @@ def lookup(text, warnings, allow_download=True):
         warnings.append("NRCan lists two generations for %d; used the %s, the %s is under also matched"
                         % (year, out["label"], lab))
         alts.insert(0, lab)
+    if wide or guess:
+        alts = ["%d %s %s" % (year, x.make, x.model) for x in (others if guess else versions) if x is not one] + alts
     seen = []
     for a in alts:
         if a not in seen and a != out["label"]:
@@ -1345,7 +1400,7 @@ def lookup(text, warnings, allow_download=True):
     spread = max(combs) - min(combs)
     tight = spread <= (2.0 if kind == "e" else 1.0)
     if how == "fuzzy" or q.get("_low") or year_note == "near" and abs(year - (q["year"] or year)) >= 2 or \
-            spread > (6.0 if kind == "e" else 3.0):
+            spread > (6.0 if kind == "e" else 3.0) or wide or guess:
         out["confidence"] = "low"
     elif year_note or not tight or how in ("contains", "series") or gen or q.get("_other_make") or loose:
         out["confidence"] = "medium"
@@ -1367,6 +1422,24 @@ def _pick_kind(rows, key=None):
         if k in have:
             return k
     return rows[0].kind
+
+
+def _range_phrase(left, rows):
+    """('standard', the other words) for 'Standard Range', 'Std Range', 'SR' or 'SR+' among the trim words of an EV,
+    likewise 'extended', 'long' and 'max'; (None, left) without one. 'SR' as a trim some row names stays a trim."""
+    for j, tk in enumerate(left):
+        if tk in RANGE_WORDS and left[j + 1:j + 2] == ["range"]:
+            return RANGE_WORDS[tk], left[:j] + left[j + 2:]
+        if tk in RANGE_SHORT and not any(tk in r.toks for r in rows):
+            return RANGE_SHORT[tk], left[:j] + (["plus"] if tk == "sr+" else []) + left[j + 1:]
+    return None, left
+
+
+def _range_rows(rows, size):
+    """The rows that carry `size` before 'range' ('WT Std Range'), else as a word of its own ('Model Y
+    Standard-B', 'R1S Dual Standard'); never a row that only has 'Range'."""
+    pairs = [r for r in rows if any(RANGE_WORDS.get(a) == size and b == "range" for a, b in zip(r.toks, r.toks[1:]))]
+    return pairs or [r for r in rows if any(t.startswith(size) for t in r.toks)]
 
 
 def _mentions(r, tk):

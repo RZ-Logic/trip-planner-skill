@@ -250,8 +250,8 @@ class TestLookup(FixtureCase):
         self.assertEqual((r["kind"], r["fuel"], r["unit"]), ("ev", "electricity", "kWh/100 km"))
         self.assertEqual(r["label"], "2024 Tesla Model Y")
         self.assertEqual(r["variants"], 3)
-        self.assertEqual(r["comb"], 17.3)
-        self.assertEqual(r["range_km"], 497)
+        # all from one listed car, the 497 km Long Range AWD (not the 17.3 of the RWD beside the range of another)
+        self.assertEqual((r["comb"], r["range_km"]), (17.8, 497))
 
     def test_ev_glued_name(self):
         r, _ = self.look("2024 model3")

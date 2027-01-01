@@ -594,10 +594,10 @@ class AwdWordTest(unittest.TestCase):
         self.assertEqual((got["city"], got["hwy"]), (15.3, 16.9))
         got, w = self.look("2024 Tesla Model Y AWD")
         self.assertFalse(any("Performance" in n for n in got["variant_names"]), got["variant_names"])
-        self.assertEqual((got["city"], got["hwy"]), (17.2, 18.5))
+        self.assertEqual((got["city"], got["hwy"]), (17.0, 18.8))   # one listed car, no mix of two
         got, w = self.look("2025 Ford Mustang Mach-E AWD")
         self.assertFalse(any("GT" in n or "Rally" in n for n in got["variant_names"]), got["variant_names"])
-        self.assertEqual((got["city"], got["hwy"]), (20.2, 22.2))
+        self.assertEqual((got["city"], got["hwy"]), (21.4, 23.2))   # the 380 km Standard Range AWD, the shorter
 
     def test_plain_rows_join_the_dual_motor_trims(self):
         got, w = self.look("2022 Tesla Model S Long Range AWD")

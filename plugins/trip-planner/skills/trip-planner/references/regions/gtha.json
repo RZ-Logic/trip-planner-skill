@@ -405,18 +405,18 @@
   "utc_std_offset_hours": -5,
   "flat_fares": {
     "MiWay": {
-      "card": 3.5,
+      "card": 3.65,
       "cash": 4.5,
       "currency": "CAD",
-      "note": "2026 adult; PRESTO 3.50, credit/debit tap or cash 4.50",
+      "note": "Adult from 2027-01-01; PRESTO 3.65, credit/debit tap or cash 4.50",
       "contactless": 4.5
     },
     "Milton Transit": {
-      "card": 4.25,
-      "cash": 4.25,
+      "card": 4.5,
+      "cash": 4.5,
       "currency": "CAD",
-      "note": "2026 adult cash 4.25; Token Transit app 3.85; no PRESTO or card readers on board; free when connecting to or from GO at Milton GO, Drew Centre or the 401 park and ride",
-      "contactless": 4.25
+      "note": "Adult cash 4.50 from 2027-01-01; Token Transit app 3.85; no PRESTO or card readers on board; free when connecting to or from GO at Milton GO, Drew Centre or the 401 park and ride",
+      "contactless": 4.5
     },
     "Oakville Transit": {
       "card": 3.5,
@@ -468,22 +468,38 @@
     },
     "UP Express": {
       "pairs": {
-        "Weston|Pearson": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Mount Dennis|Weston": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Bloor|Mount Dennis": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Bloor|Weston": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Union|Bloor": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Mount Dennis|Pearson": {"card": 4.89, "cash": 5.50, "contactless": 5.50},
-        "Union|Mount Dennis": {"card": 4.89, "cash": 5.50, "contactless": 5.50},
-        "Bloor|Pearson": {"card": 5.02, "cash": 5.65, "contactless": 5.65},
-        "Union|Weston": {"card": 5.02, "cash": 5.65, "contactless": 5.65},
-        "Union|Pearson": {"card": 9.25, "cash": 12.35, "contactless": 12.35}
+        "Weston|Pearson": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Mount Dennis|Weston": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Bloor|Mount Dennis": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Bloor|Weston": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Union|Bloor": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Mount Dennis|Pearson": {"card": 4.89, "cash": 5.50, "contactless": 4.89},
+        "Union|Mount Dennis": {"card": 4.89, "cash": 5.50, "contactless": 4.89},
+        "Bloor|Pearson": {"card": 5.02, "cash": 5.65, "contactless": 5.02},
+        "Union|Weston": {"card": 5.02, "cash": 5.65, "contactless": 5.02},
+        "Union|Pearson": {"card": 9.25, "cash": 12.35, "contactless": 9.25}
       },
       "currency": "CAD",
-      "note": "adult one-way by station pair, either direction; card = PRESTO adult (20-64), cash and contactless = standard single ticket (the credit/debit tap price is not published on these pages, so the ticket price is used); checked 2026-10-10",
+      "note": "adult one-way by station pair, either direction; card = PRESTO adult (20-64), a credit or debit card tapped on the reader pays the same PRESTO adult fare, cash = standard single ticket; checked 2027-01-01",
       "source": "https://www.upexpress.com/en/ways-to-pay/up-express-fares",
       "source_presto": "https://www.upexpress.com/en/ways-to-pay/presto-fares",
-      "verified": "2026-10-10"
+      "verified": "2027-01-01"
+    },
+    "Grand River Transit": {
+      "card": null,
+      "contactless": null,
+      "cash": 4.0,
+      "currency": "CAD",
+      "pay": "cash, or 3.00 by GRT Pay app or EasyGO card",
+      "note": "Adult, buses and ION light rail; cash on the bus (no change) or a ticket from the machine at an ION station (cash, credit, debit) 4.00, GRT Pay or Transit app and EasyGO card 3.00; good for 120 minutes on buses and trains. No PRESTO. Checked 2027-01-01"
+    },
+    "Guelph Transit": {
+      "card": null,
+      "contactless": null,
+      "cash": 3.5,
+      "currency": "CAD",
+      "pay": "cash, or 2.95 by OnYourWay card",
+      "note": "Adult from 2027-01-01; cash 3.50, OnYourWay fare card 2.95; good for 90 minutes (paying cash, ask for a paper transfer). No PRESTO. Checked 2027-01-01"
     }
   },
   "card_discount": {

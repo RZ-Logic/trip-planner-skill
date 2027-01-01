@@ -84,9 +84,9 @@ within one zone is 4.40. Square One and Mississauga City Centre are the same GO 
   any single fare over about $10, or a round trip over $5 each way. It is an e-ticket, so TTC, MiWay,
   Brampton, YRT and DRT legs with it are not free under One Fare; Milton accepts GO e-tickets for its
   free GO connection.
-- **Local adult fares 2026** (PRESTO / bank-card tap / cash): MiWay 3.50 / 4.50 / 4.50; Brampton
+- **Local adult fares, January 2027** (PRESTO / bank-card tap / cash): MiWay 3.65 / 4.50 / 4.50; Brampton
   3.55 / 4.75 / 4.75; Oakville 3.50 / 4.00 / 4.00; Burlington 2.85 / 3.75 / 3.75; HSR 2.85 / 3.75 /
-  3.75; YRT 4.24 / 4.65 / 4.65; DRT 3.84 / 4.85 / 4.85; TTC 3.30 / 3.30 / 3.35; Milton 4.25 cash or
+  3.75; YRT 4.24 / 4.65 / 4.65; DRT 3.84 / 4.85 / 4.85; TTC 3.30 / 3.30 / 3.35; Milton 4.50 cash or
   3.85 Token Transit app. `gtha.json` holds these as `card`, `contactless` and `cash`; the script picks
   one with `--payment`. A bank-card tap gets the same transfers as PRESTO but often the cash price.
 - **Milton Transit has no PRESTO or card readers.** Pay cash, a ticket or Token Transit; a PRESTO or
@@ -125,7 +125,8 @@ paid: a free transfer never restarts it.
   PRESTO card, bank card, or a dated GO ticket, pass or e-ticket to the driver. Milton-only trips pay
   the normal fare. (Milton runs its timed GO connections on weekdays 05:30 to 10:00 and 15:00 to
   20:00; that is a service pattern, not a fare limit.)
-- **UP Express** is not in One Fare: UP and GO are separate fares.
+- **UP Express** is not in One Fare: UP and GO are separate fares. A credit or debit card tapped on the reader pays
+  the PRESTO adult fare (Union to Pearson 9.25): tap in and out instead of buying the 12.35 ticket.
 
 **Ride-hail prices.** `gtha.json` uses the last Uber Ontario rate card found (2024-02-22; Toronto region =
 Toronto, Halton, Peel) plus 13% HST with no uplift. Uber has set each fare upfront since, so the result is

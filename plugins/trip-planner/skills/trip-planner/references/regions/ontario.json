@@ -765,7 +765,7 @@
       "id": "via",
       "name": "VIA Rail",
       "urls": ["https://www.viarail.ca/sites/all/files/gtfs/viarail.zip", "https://files.mobilitydatabase.org/mdb-735/latest.zip"],
-      "notes": "One trip per train number, fixed days, calendar 2024-2030: it does not show holiday or seasonal changes (Corridor changes from 2026-10-25, file ends 2026-12-17). VIA runs its normal timetable on holidays. Fares are dynamic; book on viarail.ca.",
+      "notes": "One trip per train number, fixed days, calendar 2024-2030: it does not show holiday or seasonal changes, so check the train on viarail.ca. VIA runs its normal timetable on holidays. Fares are dynamic; book on viarail.ca.",
       "bbox": {
         "min_lat": 40.74,
         "max_lat": 47.68,
@@ -802,7 +802,7 @@
       "id": "flixbus",
       "name": "FlixBus",
       "urls": ["https://gtfs.gis.flix.tech/gtfs_generic_us.zip"],
-      "notes": "North American FlixBus/Greyhound feed with times in UTC (the script converts). Ontario: Toronto-London-Sarnia, Toronto-Niagara, Toronto-Kingston-Ottawa, Toronto-Muskoka-North Bay, Toronto-Collingwood/Blue Mountain-Owen Sound, Peterborough. Sauble/Southampton/Port Elgin only until 2026-10-19; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book on flixbus.ca.",
+      "notes": "North American FlixBus/Greyhound feed with times in UTC (the script converts). Ontario: Toronto-London-Sarnia, Toronto-Niagara, Toronto-Kingston-Ottawa, Toronto-Muskoka-North Bay, Toronto-Collingwood/Blue Mountain-Owen Sound, Peterborough. Sauble/Southampton/Port Elgin in summer only; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book on flixbus.ca.",
       "bbox": {
         "min_lat": 40.6,
         "max_lat": 46.52,
@@ -1061,7 +1061,7 @@
       "id": "kingston",
       "name": "Kingston Transit",
       "urls": ["https://api.cityofkingston.ca/gtfs/gtfs.zip", "https://files.mobilitydatabase.org/mdb-733/latest.zip"],
-      "notes": "Holidays encoded (Sunday schedule). Trips only run to 2026-12-20 in the current file.",
+      "notes": "Holidays encoded (Sunday schedule).",
       "bbox": {
         "min_lat": 44.16,
         "max_lat": 44.28,
@@ -11499,7 +11499,7 @@
         "per_km": 1.7,
         "min_fare": 10.0
       },
-      "note": "No transit into the park; pre-book the return taxi (Picton to gates max CA$35.20)."
+      "note": "No transit into the park; pre-book the return taxi (maximum CA$30 from Picton to the gate; a pickup at the park adds that CA$30 to the fare)."
     },
     {
       "name": "Wellington (Prince Edward County)",

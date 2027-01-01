@@ -40,6 +40,19 @@ timetables below. Those were built on 2026-10-10 by automated searches of the op
 | `megabus-on-east` | Megabus Canada (Coach Canada) 2711/2720/2730 | Megabus journey API, `https://ca.megabus.com/journey-planner/api/journeys` | every city pair among the modelled stops, every date 2026-10-12 to 10-25, stitched into trips |
 | `megabus-on-west` | Megabus (Badder Bus) 2740 | Megabus journey API, `https://ca.megabus.com/journey-planner/api/journeys`, plus its `travel-dates` and `stops` calls | every date 2026-10-11 to 10-26 both ways, spot-checked on 14 later dates to 2027-01-05 |
 
+**Local fares and taxi limits in the region files** (read 2027-01-01; each page shows the price in force, so look there
+when a fare seems old):
+
+| What | Page | Notes |
+|---|---|---|
+| MiWay | https://www.mississauga.ca/miway-transit/announcements/miway-fare-changes-effective-january-1-2027/ | PRESTO adult 3.65 from 2027-01-01, cash stays 4.50 |
+| Milton Transit | https://www.milton.ca/news/posts/milton-transit-fares-to-increase-on-jan-1-2027 | cash 4.50, single e-ticket 3.85 |
+| UP Express | https://www.upexpress.com/en/ways-to-pay/presto-fares | a credit or debit tap pays the adult PRESTO fare |
+| Grand River Transit | https://www.grt.ca/fares-and-payment/fare-prices/ | cash 4.00, GRT Pay, Transit app or EasyGO card 3.00, 120 minutes |
+| Guelph Transit | https://guelph.ca/living/getting-around/bus/fares-and-passes/ | cash 3.50, OnYourWay card 2.95, 90 minutes |
+| GOST | https://www.owensound.ca/roads-transportation/public-transit/guelph-owen-sound-transit-gost/ | funded to 2027-03-31 |
+| Prince Edward County taxis | https://princeedwardcounty.civicweb.net/document/345847/ | By-law 148-2025, Schedule I: maximums from Picton, and the added fare for a pickup elsewhere; the 2027 fees (https://princeedwardcounty.civicweb.net/document/360374/) keep them |
+
 ## 2. Routing and second opinions
 
 | Source | URL | Key | Notes |

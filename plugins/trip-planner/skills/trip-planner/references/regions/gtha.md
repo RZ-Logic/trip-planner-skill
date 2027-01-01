@@ -1,6 +1,7 @@
 # Greater Toronto and Hamilton Area (GTHA): rider notes
 
-Verified 2026-10-09 and 2026-10-10 (service counts from GO's GTFS feed published 2026-10-05). Feed list,
+Verified 2026-10-09 and 2026-10-10 (service counts from GO's GTFS feed published 2026-10-05); local fares, feed
+dates and track work again on 2027-01-01. Feed list,
 stop map and ride pricing live in `gtha.json`. This file covers what the script cannot tell you, and
 gives enough data to plan by hand when the script cannot run. Re-check fares, on-demand hours and LRT
 status if this file is more than six months old.
@@ -41,7 +42,7 @@ toward Richmond Hill or Unionville" (or toward Hamilton for the other way).
 | Milton GO (ML / 00194, z24) | Train MI to Union 06:00 to 08:30 only (10 trains). Bus 21, 22, 27 | No trains. Bus 21 to Union hourly, 04:55 to 00:25. | Bus 21 to Square One takes about 70 min. |
 | Meadowvale, Streetsville, Erindale GO | Train MI peak only. Bus 21 | Bus 21 only. | MiWay connections at each. |
 | Bramalea GO (BE / 02728, 08041, z32) | Train KI both ways all day. Bus 30, 31, 32, 41, 47, 48, 56 | Train KI to Union every 30, 08:00 to 23:00. Bus 30, 31, 47. | Major 407-corridor bus hub. |
-| Bronte GO, Appleby GO (BO / 00264, z14) | Train LW both ways all day | Train LW every 30 on normal weekends. **Many weekends in fall 2026 have no trains here (track work): check alerts.** | Last LW toward Union about 23:20. |
+| Bronte GO, Appleby GO (BO / 00264, z14) | Train LW both ways all day | Train LW every 30 on normal weekends. **Some weekends have no trains here (track work): check alerts.** | Last LW toward Union about 23:20. |
 
 ## 2. On-demand services (not in any GTHA timetable feed)
 
@@ -212,14 +213,14 @@ charge more when an event lets out, and nobody publishes by how much; the estima
 - **Weekday-only GO bus routes**: 22, 32, 38, 41, 43, 48, 56. See the weekend column in section 1.
 - **GO uses the Saturday schedule on statutory holidays** (confirmed for Thanksgiving 2026-10-12).
   Milton OnDemand does not run on holidays.
-- **Weekend track work.** Lakeshore West weekends in fall 2026 often have no trains at Bronte and
-  Appleby (shuttle buses instead), and other lines have weekend closures too. GO's timetable data lags
-  its service alerts by weeks, so for any weekend trip check https://www.gotransit.com/en/service-updates
-  and trust the alert over the timetable.
+- **Weekend track work.** Lakeshore West, Lakeshore East, Kitchener, Barrie and Stouffville have planned weekends
+  with no trains on part of the line (buses on some of them, and some stations with no service at all). GO lists
+  the dates in its six-month construction look-ahead. The timetable data can lag the alerts by weeks, so for any
+  weekend trip check https://www.gotransit.com/en/service-updates and trust the alert over the timetable.
 - **Overnight**: GO route 40 (signed 40 or 40C) is the backbone along the 403/407 (about every 1 to
   2 h overnight at Trafalgar@407). GO 94 runs overnight on the Mississauga Transitway. TTC Blue Night routes run about
   01:30 to 05:30.
-- **Hazel McCallion (Hurontario) LRT is not open in 2026.** No passenger date; 2028 or later. Never
+- **Hazel McCallion (Hurontario) LRT is not open.** No passenger date; 2028 or later. Never
   route via it.
 
 ## 5. Live times and official planners

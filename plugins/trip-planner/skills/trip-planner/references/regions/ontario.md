@@ -37,14 +37,14 @@ is more than six months old.
 | Operator | In the data? | Notes |
 |---|---|---|
 | GO Transit | Yes (GTFS, holidays encoded) | Saturday schedule on holidays. Weekend and holiday trains to Stratford (from Union, Mount Pleasant, Guelph, Kitchener) and Niagara Falls. Stratford tickets: e-ticket only. |
-| VIA Rail | Yes (GTFS) | One trip per train number with fixed days; the file does not show holiday or seasonal changes and ends 2026-12-17. Corridor (Toronto-Kingston-Ottawa) schedule changes from 2026-10-25. Fares are dynamic (Escape fares from about $25 to $60): book on viarail.ca. |
+| VIA Rail | Yes (GTFS) | One trip per train number with fixed days; the file does not show holiday or seasonal changes, so check the train on viarail.ca. Fares are dynamic (Escape fares from about $25 to $60): book on viarail.ca. |
 | Ontario Northland coach | Yes (GTFS) | Toronto-Barrie-Orillia-Gravenhurst-Bracebridge-Huntsville-North Bay and Toronto-Parry Sound-Sudbury. The Northlander train is in the file but not in service yet (excluded). |
-| FlixBus | Yes (GTFS, UTC times converted) | Toronto-London-Sarnia, Toronto-Niagara Falls, Toronto-Kingston-Gananoque-Ottawa, Toronto-Muskoka-North Bay, Toronto-Barrie-Wasaga-Collingwood-Blue Mountain-Owen Sound, Peterborough. Sauble Beach/Port Elgin only to 2026-10-19; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book ahead. All FlixBus times in this file are local Toronto time; the feed publishes UTC (subtract 4 h from UTC times before 06:00 UTC on 2026-11-01 and 5 h from then: a coach shown at 02:00 UTC on Nov 1 leaves at 22:00 on Oct 31). |
+| FlixBus | Yes (GTFS, UTC times converted) | Toronto-London-Sarnia, Toronto-Niagara Falls, Toronto-Kingston-Gananoque-Ottawa, Toronto-Muskoka-North Bay, Toronto-Barrie-Wasaga-Collingwood-Blue Mountain-Owen Sound, Peterborough. Sauble Beach/Port Elgin in summer only; Blue Mountain ski trips to 2027-03-21. Prices vary; book ahead. All FlixBus times in this file are local Toronto time; the feed publishes UTC (subtract 5 h in winter and 4 h in summer time). |
 | Megabus (Coach Canada) | Hand-entered (`megabus-on-east`) | Toronto, Pearson, Scarborough to Kingston, Brockville, Ottawa (2720/2730, some continue to Cornwall and Montreal, not modelled) and Mississauga-Pearson-Yorkdale-Port Hope-Trenton-Belleville-Napanee-Kingston (2711). From the live booking API 2026-10-10. Toronto-Niagara Megabus was reported cancelled in June 2026. Online fares only. |
 | Megabus (Badder Bus) 2740 | Hand-entered (`megabus-on-west`) | Toronto Union to London Wellington Rd S and Western University, 4 daily trips each way plus 4 Thu-Mon; about $27 (range $10-49). Times checked to 2027-01-05 only: confirm on ca.megabus.com. |
 | Onex | Hand-entered (`onex`) | London-Kitchener (Sportsworld)-**Milton GO carpool lot**-Mississauga (800 Boyer)-Pearson-Toronto (44 York St); Toronto-Ottawa via Kingston (Fri-Sun); Brampton-Toronto-Niagara Falls-Buffalo Airport. From Milton: to London 10:50 Mon-Fri, 11:50 Sat-Sun, late evenings; to Toronto 03:45 and 19:05. Flex fare about $27, online only; be at the stop 10 min early. |
 | Rider Express, Robert Q, Trailways | No | Not in the data (no current public timetable). Rider Express (Mississauga to London) can fill gaps; check its site. |
-| Parkbus | Only the Pinery day trip (2026-10-24) | Seasonal park buses (Algonquin, Bruce Peninsula, Killbear, Arrowhead) sell out and publish dates late. |
+| Parkbus | Only the Pinery day trip of 2026-10-24, which is over | Park coaches on single dates, some in winter (Algonquin, Bruce Peninsula, Killbear, Arrowhead). They sell out and publish dates late: see parkbus.ca. |
 
 ## 3. Ride-hail and taxis outside the GTA
 
@@ -125,13 +125,13 @@ dates (`except`).
 - **Why go / best season:** Dunes, oak savanna and 10 km of Lake Huron beach. Beach season is July-August. The oaks colour late, so late October is the last leaf trip of the year.
 - **Gateways:** HSAT stop 1500, Lambton Heritage Museum, is across Hwy 21 from the main gate (about 8 min walk). The Visitor Centre and beaches are 3-6 km inside the park. The Parkbus drop-off is near the Park Store and Visitor Centre.
 - **How to get there from the GTA:**
-  - **Parkbus:** runs one date only, Sat 2026-10-24. It leaves 34 Asquith Ave (Bloor-Yonge) at 08:00 (be there by 07:45) and reaches the park at about 11:00. It leaves the park at 16:30 and is back about 19:30.
+  - **Parkbus:** single dates only, at https://www.parkbus.ca/destinations/pinery (none on sale on 2027-01-01; the last trip was Sat 2026-10-24). It leaves 34 Asquith Ave (Bloor-Yonge) at 08:00 (be there by 07:45) and reaches the park at about 11:00. It leaves the park at 16:30 and is back about 19:30.
   - Parkbus fares: adult $90, student/senior $81, child $45, park admission included. Book online; you get 90% back if you cancel more than 14 days ahead.
   - **Otherwise:** take the London or Sarnia route as for Grand Bend. HSAT Route 1 passes the gate at 08:46, 15:30 and 19:39 (from Sarnia) and at 09:24, 16:07 and 20:17 (toward Sarnia).
 - **Last mile:** There is no shuttle inside the park; walk or bike (HSAT racks take 2 bikes). Route 2 from London does not pass the gate. Ride HSAT to the Sobeys hub, then Route 1, or take a taxi (about 9 km).
 - **Ride-hail and taxis:** Uber is sparse (Lambton Shores). Grand Bend Taxi: 519-238-7433. Star Taxi: 519-238-7827.
 - **Pitfalls:**
-  - Parkbus has a single 2026 autumn date, and there is no refund within 14 days.
+  - Parkbus runs very few dates, and there is no refund within 14 days.
   - Summer day-use permits sell out on weekends, so buy them online.
   - On Route 1 the last bus toward Sarnia passes the gate at 20:17.
 - **Sources:** https://www.parkbus.ca/destinations/pinery ; https://huronshoresareatransit.ca/schedules/route-1-sarnia-grand-bend/
@@ -150,7 +150,6 @@ dates (`except`).
 - **Pitfalls:**
   - The only VIA train arrives at 22:24.
   - MCC Route 4 does not run on statutory or civic holidays. Its last bus to London leaves Bayside at 15:37.
-  - Sarnia Transit runs nothing on 2026-10-12.
 - **Sources:** https://www.middlesex.ca/schedules ; https://www.sarnia.ca/2026-holiday-schedule/ ; https://www.flixbus.ca/bus-routes/sarnia-london-on
 
 ### Bayfield
@@ -183,10 +182,10 @@ dates (`except`).
 - **Sources:** https://huronshoresareatransit.ca/schedules/route-3-grand-bend-to-goderich-2/ ; https://huroncounty.cioc.ca/record/GBA3752?PrintMd=on
 
 ### Stratford
-- **Why go / best season:** Stratford Festival (season runs to 2026-11-01), the Avon River and the food scene. Lights On Stratford runs January to March.
+- **Why go / best season:** Stratford Festival (spring to fall; dates at stratfordfestival.ca), the Avon River and the food scene. Lights On Stratford runs January to March.
 - **Gateways:** Stratford VIA station. Cooper Terminal at 290 Downie St (PC Connect, Stratford Transit). For PC Connect Route 2, the Kitchener pickup is Victoria at Duke (GRT 2541) or Kitchener Central.
 - **How to get there from the GTA:**
-  - **VIA 87:** Toronto 17:40, arrives Stratford 19:59. VIA 84 leaves Stratford at 11:16 and reaches Toronto at 13:38.
+  - **VIA 87:** Toronto 17:40, arrives Stratford 20:18. VIA 84 leaves Stratford at 11:20 and reaches Toronto at 13:54.
   - **Weekdays by GO:** take the GO Kitchener line to Kitchener, then PC Connect Route 2. It leaves Kitchener Central at 07:30, 11:00 and 15:15 (Victoria at Duke 5 min later) and reaches Cooper Terminal at 08:42, 12:15 and 16:30.
   - **Saturdays:** Route 2 leaves Conestoga Mall, Waterloo, at 09:00, 11:40 and 15:30.
   - **From London:** PC Connect Route 3 leaves Masonville (LTC 704) at 07:50, 10:35 and 15:15 on weekdays, and 09:00, 11:40 and 15:30 on Saturdays. It takes about 1 h 15 min.
@@ -196,9 +195,9 @@ dates (`except`).
   - Stratford Transit runs fixed routes on weekdays ($3 cash, $7 day pass, GTFS tld-4744). Weekends are on-demand only: app code "stratford" or ridestratford.ca, Sat 06:00-19:30, Sun 10:00-17:30.
 - **Ride-hail and taxis:** Uber yes, 24/7. The VIA station is about $9; Stratford to Kitchener about $57; London to Stratford about $99. Taxis were not researched.
 - **Pitfalls:**
-  - PC Connect has no Sunday service and none on statutory or civic holidays (2026-10-12 included).
+  - PC Connect has no Sunday service and none on statutory or civic holidays.
   - The last weekday PC Connect bus to Kitchener leaves at 17:21; the last Saturday bus to Waterloo leaves at 17:24. The last weekday bus to London leaves at 16:40; the last Saturday bus at 16:45.
-  - Stratford Direct needs a show ticket and ends 2026-11-01. Its arrival times are not published.
+  - Stratford Direct needs a show ticket and runs in the festival season only. Its arrival times are not published.
   - Stratford Transit runs no service on stat holidays even though its GTFS shows trips.
 - **Sources:** https://www.stratford.ca/live-here/transportation/pc-connect-transit/schedules-and-maps/ ; https://www.stratford.ca/live-here/transportation/pc-connect-transit/how-to-ride/ ; https://www.stratford.ca/live-here/transportation/transit/ ; https://www.stratfordfestival.ca/WhatsOn/BusBooking
 
@@ -224,7 +223,7 @@ dates (`except`).
   - Megabus, OurBus and OneXBus stop at Western behind Elgin Hall.
   - Masonville (LTC 704 and 705) is where PC Connect Route 3 and HSAT Route 2 start.
 - **How to get there from the GTA:**
-  - VIA runs several trains a day from Toronto, for example 06:50 (arrives 09:11), 11:30, 16:15, 17:22, 17:40 and 19:45. These are per GTFS; the 2026-10-25 timetable change may move them.
+  - VIA runs several trains a day from Toronto, for example 06:50 (arrives 09:11), 11:35, 16:15 (weekdays), 17:36, 17:40 and 19:45, per GTFS for January 2027.
   - FlixBus runs from Union Station Bus Terminal.
   - Milton to London by UberX is about $185.
 - **Last mile:**
@@ -234,7 +233,7 @@ dates (`except`).
   fee and pickup point: section 3.
 - **Pitfalls:**
   - Intercity coaches use Western University, not downtown.
-  - LTC GTFS shows Thanksgiving 2026-10-12 as a normal weekday, but LTC runs its holiday schedule.
+  - LTC GTFS shows statutory holidays as normal weekdays, but LTC runs its holiday schedule.
   - MCC does not run on holidays.
 - **Sources:** https://www.londontransit.ca ; https://www.middlesex.ca/schedules ; https://www.viarail.ca/sites/all/files/gtfs/viarail.zip
 
@@ -254,11 +253,11 @@ dates (`except`).
 ### Kincardine / Port Elgin
 - **Why go / best season:** Kincardine lighthouse and the Saturday pipe band parades; Port Elgin main beach and sunsets. Best late June to August.
 - **Gateways:**
-  - No scheduled transit for visitors in 2026. The nearest bus is HSAT Route 3 at Goderich Walmart (Mon/Wed/Fri), about 45 km from Kincardine and 75 km from Port Elgin.
-  - FlixBus's seasonal Sauble Beach, Southampton and Port Elgin stops run only until 2026-10-19, per the FlixBus GTFS.
+  - No scheduled transit for visitors outside the summer. The nearest bus is HSAT Route 3 at Goderich Walmart (Mon/Wed/Fri), about 45 km from Kincardine and 75 km from Port Elgin.
+  - FlixBus's seasonal Sauble Beach, Southampton and Port Elgin stops are served in summer only: check flixbus.ca.
 - **How to get there from the GTA:**
-  - Before 2026-10-19: FlixBus to Port Elgin; check flixbus.ca.
-  - After that: drive, take a full ride from London, or take HSAT to Goderich (Mon/Wed/Fri) plus a pre-booked taxi.
+  - In summer: FlixBus to Port Elgin; check flixbus.ca.
+  - The rest of the year: drive, take a full ride from London, or take HSAT to Goderich (Mon/Wed/Fri) plus a pre-booked taxi.
 - **Last mile:**
   - TOK Coachlines (Southampton, Port Elgin, Kincardine to Toronto) ended 2026-02-27.
   - SMART is specialised, registered-rider demand-response service, not for visitors.
@@ -267,9 +266,9 @@ dates (`except`).
   - Bruce Taxi / ECabs (Port Elgin): 519-832-2111.
   - Goderich Taxi & Delivery: 519-524-6594, flat rates outside Goderich.
 - **Pitfalls:**
-  - FlixBus Port Elgin service ends 2026-10-19.
+  - FlixBus does not reach Port Elgin outside the summer.
   - HSAT runs Mon/Wed/Fri only, and its last bus leaves Goderich at 16:00.
-  - A Grey-Bruce transit plan is under study; recheck in 2027.
+  - A Grey-Bruce transit plan is under study; look for news on it.
 - **Sources:** https://tokcoachlines.com/ ; https://www.kincardine.ca/news/posts/media-release-march-6-2026-smart-accessible-transit-expansion/ ; https://brucegrey.cioc.ca/record/BRU0359
 
 
@@ -279,9 +278,8 @@ dates (`except`).
 - **Why go / best season:** Ontario's biggest ski resort (Dec to Mar) and a summer village with Scenic Caves and the Ridge Runner coaster; Collingwood's harbour and Georgian Trail. Jun to Oct for hiking, biking and fall colour.
 - **Gateways:** Blue Mountain Village FlixBus stop (inside the village); Collingwood Main Terminal, 28 Second St.
 - **From the GTA by transit:**
-  - FlixBus 2711 (book on flixbus.ca, dynamic fares, Toronto to Owen Sound from about $23): Union 07:15, Pearson T1 07:50, Collingwood 09:45, Blue Mountain Village 10:00. Back: Village 15:15, Collingwood 15:35, Pearson 17:40, Union 18:30 (local times; same from October into December).
-  - Extra Thanksgiving-period trips: 15:45 from Union (Fri to Tue, Oct 9 to 18) and 08:15 from Owen Sound (Sat to Wed, Oct 10 to 19).
-  - Ski season (Dec 7 to Mar 21, daily in Dec, selected days later): ski trips Union 10:30 to the Village (arrives 13:45) and 17:30 back (Union 20:45). Local times do not shift in winter (only the feed's UTC times move on 2026-11-01); check the booking page.
+  - FlixBus 2711 (book on flixbus.ca, dynamic fares, Toronto to Owen Sound from about $23): Union 07:15, Pearson T1 07:50, Collingwood 09:45, Blue Mountain Village 10:00. Back: Village 15:15, Collingwood 15:35, Pearson 17:40, Union 18:30 (local times).
+  - Ski season (to 2027-03-21; Fri to Sun, daily Feb 8 to 28): ski trips Union 10:30 to the Village (arrives 13:45) and 18:15 back (Union 21:30); check the booking page.
   - Weekday alternative: GO to Barrie Allandale Waterfront, LINX Route 2 to Wasaga (hourly 05:30 to 18:30, 53 min, $6 cash), LINX Route 4 to Collingwood ($2), then BLINK.
 - **Last mile:**
   - Blue Mountain Link (BLINK): hourly loop from Collingwood Terminal 06:00 to 22:00, about 18 min to the Village, daily year-round; $2.25 flat (card or on board), no booking, no transfer to Colltrans in-town buses.
@@ -289,9 +287,9 @@ dates (`except`).
   - Colltrans in-town routes: daily 06:00 to 23:00, $2.25 (not needed for the Village).
 - **Ride-hail and taxis:** Uber yes (24/7, longer waits; Collingwood to the resort about CA$18). Ace Cabs / Collingwood Taxi 705-445-3300; Collingwood Cabs 705-888-3438. No published flat rates.
 - **Pitfalls:**
-  - FlixBus does not run 2026-10-20 or 10-21, and from Oct 22 to Nov 30 there are no Tuesday or Wednesday trips.
-  - Last FlixBus toward Toronto leaves the Village about 15:15 (plus 17:30 on ski-trip days).
-  - LINX Route 2 is weekdays only (none on Thanksgiving 2026-10-12), so no weekend bus from Barrie GO.
+  - FlixBus skips some weekdays outside the busy weeks (most Tuesdays from Jan 12 to the end of March 2027): check flixbus.ca for your date.
+  - Last FlixBus toward Toronto leaves the Village about 15:15 (plus 18:15 on ski-trip days).
+  - LINX Route 2 is weekdays only (none on holidays), so no weekend bus from Barrie GO.
   - BLINK Christmas Day service is uncertain (town page says none; a 2025 news item says it ran); planner assumes none.
   - The old Grey Transit bus along Hwy 26 was cancelled in March 2025; older guides still show it.
 - **Sources:** https://www.collingwood.ca/community-access-mobility/public-transit ; https://www.collingwood.ca/media/file/transit-schedule-2025-blink-1pdf ; https://www.flixbus.ca/bus-routes/owen-sound-toronto-on ; https://simcoe.ca/residents/linx-transit/routes-schedules/route-4/
@@ -321,7 +319,7 @@ dates (`except`).
   - Grey Transit Route 5 (Owen Sound to Wiarton) is not confirmed after 2026-12-31 and the planner leaves it out from then. It may still run: phone 226-910-1001 before relying on it.
   - The city's GOST GTFS shows the 14:30 departure as 02:30; the planner uses a corrected hand-entered timetable.
   - City buses do not run Sundays or holidays; Inglis Falls needs a taxi.
-  - FlixBus gaps: none 2026-10-20/21, no Tue or Wed trips Oct 22 to Nov 30.
+  - FlixBus skips some weekdays outside the busy weeks (most Tuesdays from Jan 12 to the end of March 2027): check flixbus.ca for your date.
 - **Sources:** https://www.owensound.ca/roads-transportation/guelph-owen-sound-transportation/ ; https://www.owensound.ca/roads-transportation/public-transit/city-bus-service/ ; https://www.flixbus.ca/bus-routes/owen-sound-toronto-on
 
 ### Sauble Beach
@@ -332,7 +330,7 @@ dates (`except`).
   - The rest of the year: FlixBus or GOST to Owen Sound, then Grey Transit Route 5 to Hepworth (weekdays, once 226-910-1001 confirms it runs), then a taxi.
 - **Last mile:** Grey Transit Route 5 Owen Sound to Hepworth and Wiarton: Mon to Fri, three round trips (from Owen Sound 06:00, 11:15, 20:00; from Wiarton 06:44, 11:59, 20:44; Hepworth about 27 min out), $5, seat must be reserved online at greytransitroute.com or 226-910-1001 (Mon to Fri 09:00 to 16:00). No bus from Hepworth to Sauble.
 - **Ride-hail and taxis:** Uber no. Bayshore Taxi (Owen Sound) 519-371-5555.
-- **Pitfalls:** FlixBus Sauble, Hepworth, Southampton and Port Elgin stops end 2026-10-19 and are not in the winter timetable; Route 5 has no service on 2026-10-12 or 2026-12-25 and is funded only to 2026-12-31; a 2027 summer extension to Sauble is only under consideration.
+- **Pitfalls:** FlixBus Sauble, Hepworth, Southampton and Port Elgin stops are not in the winter timetable; Route 5 does not run on Thanksgiving or Christmas Day and is not confirmed after 2026-12-31 (the planner leaves it out from then; it may still run, so phone 226-910-1001 before relying on it); a 2027 summer extension to Sauble is only under consideration.
 - **Sources:** https://www.grey.ca/resident-services/grey-transit-route ; https://www.grey.ca/news/transit-service-between-owen-sound-and-wiarton-returning-september-1 ; https://www.flixbus.ca/bus-routes/owen-sound-toronto-on
 
 ### Lion's Head
@@ -347,28 +345,28 @@ dates (`except`).
 ### Bruce Peninsula National Park and the Grotto
 - **Why go / best season:** the Grotto sea cave and turquoise water at Indian Head Cove; June to October (Sep and Oct quietest).
 - **Gateways:** Cyprus Lake Campground (Grotto trailhead, Parkbus stop); Parks Canada Visitor Centre in Tobermory (no Grotto access from there).
-- **From the GTA by transit:** only Parkbus (Toronto 08:30 to Cyprus Lake 12:00, back 16:00 to Toronto 22:30; adult $100 with Grotto entry included). All 2026 dates are sold out.
+- **From the GTA by transit:** only Parkbus (Toronto 08:30 to Cyprus Lake 12:00, back 16:00 to Toronto 22:30; adult $100 with Grotto entry included; 2026 times). Dates come late and sell out: see parkbus.ca.
 - **Last mile:** no shuttle from Tobermory to Cyprus Lake.
 - **Ride-hail and taxis:** Uber no; no taxi can help, because Parks Canada bans dropping visitors off on Cyprus Lake Road and walking on it.
-- **Pitfalls:** Grotto parking needs a reservation May 1 to Oct 31 (4-hour slots, no changes); Cyprus Lake Campground is closed through 2026-10-31 for bear activity; no car-free option outside Parkbus dates.
+- **Pitfalls:** Grotto parking needs a reservation May 1 to Oct 31 (4-hour slots, no changes); no car-free option outside Parkbus dates.
 - **Sources:** https://parks.canada.ca/pn-np/on/bruce/activ/emplacements-locations/parking ; https://parks.canada.ca/pn-np/on/bruce/visit/directions ; https://www.parkbus.ca/destinations/bruce
 
 ### Tobermory
 - **Why go / best season:** Little Tub Harbour, glass-bottom boats to Flowerpot Island, the Chi-Cheemaun ferry to Manitoulin; June to early October.
 - **Gateways:** Chi-Cheemaun ferry terminal, 8 Eliza St; nearest scheduled bus is Wiarton (about 85 km).
-- **From the GTA by transit:** nothing scheduled now. The Travelling Chicken shuttle (Fri and Sun from Dufferin Mall and Brampton, 647-625-9033) ran mid-June to September 2026 only. Parkbus 2026 trips went to Cyprus Lake, not the village, and are sold out.
+- **From the GTA by transit:** nothing scheduled now. The Travelling Chicken shuttle (Fri and Sun from Dufferin Mall and Brampton, 647-625-9033) ran mid-June to September 2026 only. Parkbus trips went to Cyprus Lake, not the village.
 - **Last mile:** none; no local transit or taxi company found.
 - **Ride-hail and taxis:** Uber no. Bayshore Taxi (Owen Sound) 519-371-5555 for a long-distance trip (about 115 km), availability not confirmed.
-- **Pitfalls:** ferry season ends 2026-10-18 (1-800-265-3163); the airport has no taxis; from about Oct 19 to May there is no car-free way in.
+- **Pitfalls:** the ferry runs about May to mid October (1-800-265-3163); the airport has no taxis; from about Oct 19 to May there is no car-free way in.
 - **Sources:** https://tobermory.com/visitors/get-here ; https://www.northbrucepeninsula.ca/community/transportation ; https://www.ontarioferries.com/?p=14339
 
 ### Meaford and Thornbury
 - **Why go / best season:** Georgian Bay harbours, Beaver Valley orchards and cideries, Georgian Trail cycling and Thornbury restaurants; May to October (blossom in May, harvest and colour Sep to Oct).
 - **Gateways:** Thornbury and Meaford FlixBus stops (both close to the town centres).
-- **From the GTA by transit:** FlixBus 2711: Union 07:15, Pearson 07:50, Thornbury 10:20, Meaford 10:35; back Meaford 14:40, Thornbury 14:55, Union 18:30 (October pattern; same gaps as above).
+- **From the GTA by transit:** FlixBus 2711: Union 07:15, Pearson 07:50, Thornbury 10:20, Meaford 10:35; back Meaford 14:40, Thornbury 14:55, Union 18:30 (same gaps as above).
 - **Last mile:** no local transit (the Grey Transit Hwy 26 routes ended 2025-03-31); walk from the stops.
 - **Ride-hail and taxis:** Uber sparse (city pages exist, few drivers; Collingwood to Meaford about CA$50). Ace Cabs / Collingwood Taxi 705-445-3300.
-- **Pitfalls:** one or two FlixBus trips per direction per day and none 2026-10-20/21 or on Tue/Wed Oct 22 to Nov 30; older guides still show the cancelled Meaford to Collingwood bus.
+- **Pitfalls:** one or two FlixBus trips per direction per day, with some weekdays skipped (check flixbus.ca for your date); older guides still show the cancelled Meaford to Collingwood bus.
 - **Sources:** https://collingwoodtoday.ca/the-blue-mountains-and-grey-highlands/grey-county-announces-it-is-cancelling-tbm-and-two-other-transit-routes-10283820 ; https://www.uber.com/global/en/r/cities/meaford-on-ca/ ; https://www.flixbus.ca/bus-routes/owen-sound-toronto-on
 
 
@@ -509,7 +507,7 @@ dates (`except`).
     - Outbound: Asquith Ave 07:30, Hwy 400 08:15; arrives Oxtongue Lake 11:00, Canoe Lake 11:25 and Lake of Two Rivers 11:35.
     - Return: Lake of Two Rivers 16:10, back at Asquith Ave about 20:30.
     - Fares: adult $85, child $42. Weekend trips: adult $155.
-  - The 2026 Parkbus season is over (the last trip was 2026-10-03), and 2027 dates have not been announced.
+  - The last 2026 trip was 2026-10-03; for the next dates see https://algonquin.parkbus.ca/day-trip
   - Otherwise, take Ontario Northland to Huntsville, then a taxi.
 - **Last mile:** no transit on Hwy 60. Algonquin Outfitters (Oxtongue Lake, 1-800-469-4948) and Four Corners include transport only with their own packages or stays.
 - **Ride-hail and taxis:**
@@ -550,7 +548,6 @@ dates (`except`).
   - No local taxi phone was captured.
 - **Pitfalls:**
   - Barrie Transit has no service on Christmas or New Year's Day, and Boxing Day runs on a Sunday schedule.
-  - The Barrie GTFS ends 2026-12-26 and the GO feed ends 2026-11-27; refresh both.
 - **Sources:**
   - https://www.uber.com/global/en/r/cities/barrie-on-ca/
   - https://www.gotransit.com/en/see-schedules/holiday-schedules
@@ -681,7 +678,7 @@ dates (`except`).
   - FlixBus Gananoque, at Town Hall on King St E.
   - VIA Gananoque station, 4.5 km north of town, with only 2 or 3 trains a day.
 - **From the GTA by transit:**
-  - FlixBus (GTFS): in the October 2026 feed, the eastbound buses reach Gananoque at 11:30 (from Union at 08:00) and 19:00 (from Pearson at 14:35). Westbound buses leave at 09:05 and 18:40. From 2026-10-20 all four run Thursday to Monday; Tuesdays have only the 09:05 westbound and Wednesdays have none.
+  - FlixBus (GTFS, January 2027): the eastbound buses reach Gananoque at 11:35 (from Union at 08:00) and 19:00 (from Pearson at 14:35). Westbound buses leave at 09:00 and 18:35. From 2027-01-11 they skip Tuesdays and Wednesdays: check flixbus.ca for your date.
   - Alternative: go to Kingston, then take a taxi or Uber (about CA$69, 27 min).
 - **Last mile:**
   - No local transit.
@@ -714,7 +711,7 @@ dates (`except`).
   - Red stops at the Aquatarium. Blue stops at Front Ave and Perth St, 300 m from VIA. Green passes Jefferson Dr near the Megabus stop.
 - **Ride-hail and taxis:** Uber sparse (no city page, unverified). City Taxi 613-345-5888.
 - **Pitfalls:**
-  - No Brockville Transit on Sundays or statutory holidays, including Thanksgiving 2026-10-12. Civic Holiday service is unconfirmed.
+  - No Brockville Transit on Sundays or statutory holidays, including Thanksgiving. Civic Holiday service is unconfirmed.
   - The Megabus stop coordinate is approximate.
 - **Sources:**
   - https://brockville.com/city-services/transit/
@@ -722,7 +719,7 @@ dates (`except`).
   - https://www.downtownbrockville.com/businessdirectory/city-taxi
 
 ### Prince Edward County: Picton (Bloomfield, Lake on the Mountain)
-- **Why go / best season:** wineries, Picton's main street, Base31 concerts and Lake on the Mountain. Go May to October; summer weekend buses ran 2026-07-03 to 2026-10-18.
+- **Why go / best season:** wineries, Picton's main street, Base31 concerts and Lake on the Mountain. Go May to October; summer weekend buses ran 2026-07-03 to 2026-10-18 (2027 dates: thecounty.ca).
 - **Gateways:** Belleville is the hub.
   - VIA Belleville station.
   - Belleville Transit Terminal (165 Pinnacle St), where County Transit starts.
@@ -756,7 +753,7 @@ dates (`except`).
 - **From the GTA by transit:** as for Picton. Belleville, then CT-1 to Picton, then a taxi.
 - **Last mile:**
   - There is no scheduled transit into the park; the stop called "Sandbanks Medical" is in Wellington.
-  - Taxi from Picton: CA$35.20 maximum to the gates, CA$55.00 to the store and campsites.
+  - Taxi from Picton: CA$30 maximum to the gate. A pickup at the park adds that CA$30 to the fare, so the way back costs more.
   - Weekday County Transit on-demand (CA$5) if a seat is free.
   - Or bike or walk 8 to 10 km from Wellington.
 - **Ride-hail and taxis:** Uber no. Use PEC taxis (The Taxi Guy 613-403-2766, Button's Shuttle 613-919-0595).
@@ -773,13 +770,12 @@ dates (`except`).
 - **Why go / best season:** wineries, Wellington beach and Pumpkinfest (mid October). Go June to October.
 - **Gateways:** Wellington Recreation Centre (CT-2 terminus).
 - **From the GTA by transit:** Belleville (VIA, FlixBus or Megabus), then County Transit CT-2 Summer Weekend Connector (GTFS).
-  - Runs Friday evening, Saturday, and Sunday to early afternoon, 2026-07-03 to 10-18.
+  - Runs Friday evening, Saturday, and Sunday to early afternoon; it ran 2026-07-03 to 10-18 (2027 dates: thecounty.ca).
   - Saturday departures from Belleville Terminal: 11:01, 12:47, 15:03, 16:49, 18:35 and 20:21, arriving 53 min later.
   - Saturday departures from Wellington: 10:08, 11:54, 13:40, 15:56, 17:42, 19:28 and 21:14.
 - **Last mile:** walk in the village. CT-3 loops Picton to Bloomfield hourly for transfers on weekends.
 - **Ride-hail and taxis:** Uber no. PEC taxis come from Picton (maximum CA$35 from Picton; a pickup in Wellington adds that CA$35 to the fare).
 - **Pitfalls:**
-  - The last weekend of service is 2026-10-16 to 18, and Sunday 10-18 is missing from the GTFS.
   - Outside summer weekends, Wellington has no fixed transit (CT-1 serves Picton, Bloomfield and Belleville only).
 - **Sources:**
   - https://www.thecounty.ca/public-and-specialized-transit/
@@ -797,7 +793,7 @@ dates (`except`).
   - Megabus 2711: from Mississauga at 12:30, 14:00 and 18:30 (about 3 h 05 min, CA$45 to 50). Back from Belleville at 07:15 and 13:15.
 - **Last mile:** Belleville Transit (GTFS). Routes 3A/3C serve the VIA station, and the terminal is at 165 Pinnacle St.
 - **Ride-hail and taxis:** Uber sparse (no city page; Uride operates). Solar Taxi 613-962-2525 and Central Taxi 613-962-5353 (dated listing).
-- **Pitfalls:** no Belleville Transit on Thanksgiving 2026-10-12, Dec 25 or Dec 26. The feed is rolling, ends 2026-12-31 and needs refreshing.
+- **Pitfalls:** no Belleville Transit on Thanksgiving, Dec 25 or Dec 26.
 - **Sources:**
   - https://metrolinx.tmix.se/gtfs/gtfs-belleville.zip
   - https://www.belleville.ca/residents/page/transit
@@ -848,7 +844,7 @@ dates (`except`).
   - Fare: CA$2.50 exact cash.
 - **Ride-hail and taxis:** Uber yes (city page confirms). No taxi company verified.
 - **Pitfalls:**
-  - No transit on Sundays or statutory holidays, including Thanksgiving 2026-10-12.
+  - No transit on Sundays or statutory holidays, including Thanksgiving.
   - Reduced hours (08:00 to 16:00) on Easter Monday, Civic Holiday, Sept 30 and Remembrance Day (no trips 10:30 to 11:30 on Remembrance Day).
   - On Dec 24 and Dec 31, service runs 07:00 to 12:00 only.
 - **Sources:**
@@ -905,7 +901,7 @@ dates (`except`).
 - **Ride-hail and taxis:** Uber yes (about CA$15 from VIA to downtown). Taxis are plentiful. Airport fee and
   pickup point, and the extra $5 to Gatineau: section 3. At the Canadian Tire Centre, taxis and Uber pick up at
   Gate 1.
-- **Pitfalls:** OC Transpo's feed window is short (to about 2026-11-09), so refresh it. VIA's Corridor timetable changes on 2026-10-25 and the GTFS lags.
+- **Pitfalls:** OC Transpo's file covers about two months, so a later date can come up with no service: use octranspo.com for it.
 - **Sources:**
   - https://ca.megabus.com/
   - https://www.uber.com/global/en/r/cities/ottawa-on-ca/
@@ -918,14 +914,14 @@ dates (`except`).
 - **Why go / best season:** Horseshoe Falls, Journey Behind the Falls, the boat cruises, Clifton Hill and the casinos. Best May to October; the Winter Festival of Lights runs November to January.
 - **Gateways:** Niagara Falls GO/VIA station (Bridge St); Niagara Falls Bus Terminal, 4555 Erie Ave (next door); FlixBus stops at Table Rock and the Rapidsview lot.
 - **From the GTA by transit:**
-  - **GO train, weekends and holidays:** leaves Union 09:04, 11:09, 17:07 and 19:22; leaves Niagara Falls 11:55, 15:57, 19:55 and 22:10.
-  - **GO train, weekdays:** one round trip only (Niagara Falls 06:36 to Union; Union 16:59, arriving 19:33).
+  - **GO train, weekends and holidays:** leaves Union 09:04, 11:09, 17:07 and 19:22; leaves Niagara Falls 11:55, 15:54, 19:55 and 22:08.
+  - **GO train, weekdays:** one round trip only (Niagara Falls 06:33 to Union; Union 16:59, arriving 19:36).
   - **GO bus 12:** Burlington GO to Niagara Falls Bus Terminal hourly every day, about 06:52 to 24:01 on weekdays and from about 08:10 on weekends; CAD 14.80. From Milton, an Uber to Burlington GO averages CA$28.
   - **VIA Maple Leaf:** Toronto 08:20 to Niagara Falls 10:28; back 17:45, arriving 19:43.
   - **FlixBus:** from Union, Yorkdale or Pearson to the terminal, Table Rock or Rapidsview. A FlixBus ticket to Rapidsview includes a free WEGO ride to Table Rock.
   - **Trailways:** 4 trips a day touch Ontario.
 - **Last mile:**
-  - **WEGO 603 Green Line** (Rapidsview, Table Rock, Clifton Hill, GO/VIA station, Whirlpool, Floral Clock): every 15 minutes about 09:00 to 20:30 from Oct 4 to 31 2026, then every 30 minutes Nov 1 2026 to Apr 3 2027.
+  - **WEGO 603 Green Line** (Rapidsview, Table Rock, Clifton Hill, GO/VIA station, Whirlpool, Floral Clock): every 30 minutes to Apr 3 2027, more often from spring to fall (niagaraparks.com/wego).
   - **WEGO 602 Blue Line** (Fallsview and Clifton Hill hotel loop): every 30 minutes, about 09:00 to 21:00.
   - **WEGO fares:** the 24-hour pass is CAD 16 adult, CAD 12 child aged 3 to 12; the 48-hour pass is CAD 20 / 16. Buy it online at niagaraparks.com/wego or at a Welcome Centre or the bus terminal; it is not sold in the Transit app.
   - **NRT local routes:** CAD 3.50 exact cash, Transit app or fare card, with a 2-hour transfer.
@@ -933,7 +929,7 @@ dates (`except`).
 - **Ride-hail and taxis:** Uber yes, Lyft yes. UberX averages CA$13 to 14 within the tourist area; Milton to Niagara Falls averages CA$134 (about 74 minutes). Niagara Falls Taxi 905-357-4000.
 - **Pitfalls:**
   - Weekday trains are commuter-only until spring 2027.
-  - Oct 17-18 and Oct 24-25 2026: Niagara trains run only between Aldershot and Niagara Falls.
+  - On track-work weekends trains can run only between Aldershot and Niagara Falls: check https://www.gotransit.com/en/service-updates
   - In the GTFS the Green Line's last departure is 20:00, but the PDF says 21:00.
   - WEGO had no service on Dec 25 and closed about 16:30 on Dec 24 last year.
   - A Megabus cancellation was reported in June 2026.
@@ -948,9 +944,9 @@ dates (`except`).
   - **FlixBus:** Toronto to NOTL, 1 trip a day leaving around 09:30 to 10:00, from CA$14.48.
 - **Last mile:**
   - **WEGO 604 NOTL shuttle:** Floral Clock to Queenston Heights, Laura Secord Homestead, McFarland House and Fort George. Fort George is a 7-minute walk to Queen St.
-    - Runs daily Oct 4 to 31 2026: northbound hourly 10:30 to 18:30 from Floral Clock (30-minute ride); southbound hourly 11:00 to 19:00 from Fort George.
+    - October pattern (daily): northbound hourly 10:30 to 18:30 from Floral Clock (30-minute ride); southbound hourly 11:00 to 19:00 from Fort George.
     - The WEGO pass covers it (CAD 16 for 24 hours) and no booking is needed.
-    - No service Nov 1 to Apr 3. The 2026 spring (Apr 4 to May 14, hourly) and summer (May 15 to Oct 3, every 30 minutes) patterns are assumed for 2027.
+    - No service Nov 1 to Apr 3 2027. The 2026 spring (Apr 4 to May 14, hourly) and summer (May 15 to Oct 3, every 30 minutes) patterns are assumed for 2027.
   - **NT+ on-demand (NOTL zone, curb to curb):**
     - Hours: Mon-Sat 07:00 to 23:00; Sundays and holidays 10:00 to 18:00 (announced from 2026-09-06; the town page still says Sundays closed).
     - Fare: CAD 3.50 including a 2-hour transfer; exact cash, Transit app or fare card.
@@ -959,7 +955,7 @@ dates (`except`).
   - Uber yes, Lyft yes. UberX averages CA$16 to 18 in town; Niagara Falls to NOTL averages CA$29 to 31.
   - Taxi numbers (all low confidence): NOTL taxi 905-468-2661, St Catharines Taxi 905-341-7811, Brock Taxi 905-935-5000.
 - **Pitfalls:**
-  - The 604 ends 2026-10-31. From November to March only NT+ or ride-hail reach Old Town.
+  - The 604 does not run in winter. From November to March only NT+ or ride-hail reach Old Town.
   - The last 604 southbound (19:00 from Fort George) reaches Floral Clock after the last 603 southbound (about 18:45), so take the 18:00.
   - No fixed bus enters Old Town.
   - Shaw evening shows end after WEGO and NT+ stop, so budget an Uber.
@@ -1034,7 +1030,7 @@ dates (`except`).
   - No weekend or holiday transit, and Courtesy Cab is closed on Sundays.
   - There are only 2 Brantford trips each way; missing the 15:20 from Simcoe (16:30 from Brantford going south) strands you.
   - The Ride Norfolk GTFS expired 2026-10-01, so these times come from the county website.
-  - The Friday 2026-11-13 rally brings closures and crowds.
+  - The Friday the 13th motorcycle rallies bring closures and crowds.
 - **Sources:** https://www.norfolkcounty.ca/home-property-and-neighbourhood/public-transit-ride-norfolk/ ; https://www.norfolkcounty.ca/home-property-and-neighbourhood/public-transit-ride-norfolk/on-demand-booking-stops-and-routes/ ; https://info-bhn.cioc.ca/record/SIM2507 ; https://www.norfolkcounty.ca/visiting/friday-the-13th/
 
 ### Turkey Point

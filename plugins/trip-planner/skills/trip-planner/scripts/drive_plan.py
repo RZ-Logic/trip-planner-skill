@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import copy
 import csv
 import datetime as dt
 import importlib
@@ -115,6 +116,25 @@ def resolve_drive_place(text, label, warnings, strict):
         if isinstance(e.code, str) and e.code.startswith("NETWORK BLOCKED"):
             raise SystemExit(geocode_blocked_message())
         raise
+
+
+def off_terminal_notes(regions, ends):
+    """A warning for each end of the drive that is on an airport's land but at none of its terminals, with the
+    terminals to choose from (trip_hubs says the same). ends: (("origin", lat, lon), ("destination", lat, lon))."""
+    places, out = th.merged_fee_places(regions), []
+    for what, lat, lon in ends:
+        place = th.fee_place_at(places, lat, lon)
+        terminals = th.off_terminal(place, lat, lon)
+        if terminals:
+            out.append("the %s is on the land of %s, but %.1f km from the nearest terminal (an airport's name alone "
+                       "lands in the middle of the airfield). For a flight the %s here %s wrong: rerun with the "
+                       "terminal's lat,lon: %s." % (
+                           what, place["name"],
+                           min(th.haversine_m(lat, lon, t["lat"], t["lon"]) for t in terminals) / 1000.0,
+                           "start of the route" if what == "origin" else "route and the parking",
+                           "is" if what == "origin" else "are",
+                           "; ".join("%s %.5f,%.5f" % (t["name"], t["lat"], t["lon"]) for t in terminals)))
+    return out
 
 
 def costs():
@@ -397,9 +417,17 @@ def _avg_name(col):
     return "Ontario average"
 
 
-def fuel_price(lat, lon, fuel, warnings, override=None, province=None):
+def stored_price_text(fb, today):
+    """'the stored Ontario average, week of 2026-12-21, now 5 weeks old: pass --fuel-price for today's price'."""
+    weeks = (today - dt.date.fromisoformat(fb["date"])).days // 7
+    age = "now %d week%s old" % (weeks, "" if weeks == 1 else "s") if weeks >= 1 else "under a week old"
+    return "the stored %s, %s: pass --fuel-price for today's price" % (fb["basis"], age)
+
+
+def fuel_price(lat, lon, fuel, warnings, override=None, province=None, today=None):
     """$/L at the origin. fuel: regular|premium|diesel. province: from the geocoder ('ontario', 'quebec', 'us',
-    ...) or None (then the Ontario bounding box decides). Returns {"per_l", "market", "date", "text", "source"}."""
+    ...) or None (then the Ontario bounding box decides). today: for the age of the stored price.
+    Returns {"per_l", "market", "date", "text", "source"}."""
     cfg = costs()["fuel"]
     if override is not None:
         per_l = override / 100.0 if override >= 20 else override
@@ -415,14 +443,15 @@ def fuel_price(lat, lon, fuel, warnings, override=None, province=None):
     else:
         column = cfg["average_columns"][-1]
     fb = cfg["fallback"]
+    stored = stored_price_text(fb, today or dt.date.today())
     got = None
     try:
         body = dc.fetch(cfg["csv_url"], timeout=60, max_age_h=cfg["cache_h"], validate=_fuel_csv_check)
         got = parse_fuel_csv(body.decode("utf-8", "replace"), column, cfg["fuel_types"][fuel])
         if got is None:
-            warnings.append("the Ontario fuel price file had no %s price; using the %s figure" % (fuel, fb["basis"]))
+            warnings.append("the Ontario fuel price file had no %s price; using %s" % (fuel, stored))
     except Exception as e:  # noqa: BLE001
-        warnings.append("Ontario fuel prices could not be fetched (%s); using the %s figure" % (e, fb["basis"]))
+        warnings.append("Ontario fuel prices could not be fetched (%s); using %s" % (e, stored))
     if got is None:
         c, date, used = fb["c_per_l"][fuel], fb["date"], "Ontario Average"
     else:
@@ -1359,10 +1388,32 @@ def fee_text(*routes):
     return "$%d" % f if f == int(f) else dc.money(f)
 
 
-def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arrive_by=False):
+def too_late_text(items, first, tag, out):
+    """The TRADE-OFF when every leave-by time has passed: the route that gets there first, and what it costs over the
+    next one that is cheaper. Sets rec, saved_min and extra_cost of `out`, whose per-hour figures do not apply."""
+    for k in ("per_hour", "typical_saved_min", "saved_min", "extra_cost"):
+        out.pop(k, None)
+    out.update(rec=first["letter"], too_late=True)
+    text = "It is past every leave-by time (see WARNINGS): take %s (%s), the first to get there" % (first["letter"],
+                                                                                                   tag)
+    other = min((it for it in items if it["money"] < first["money"] - 0.005), key=lambda it: it["now_s"], default=None)
+    if other is not None:
+        gap = other["now_s"] - first["now_s"]
+        out.update(saved_min=int(round(gap / 60.0)), extra_cost=round(first["money"] - other["money"], 2))
+        text += ", %s %s for %s more" % ("about %s before" % dc.fmt_dur(gap) if gap >= 60 else "just before",
+                                         other["letter"], dc.money(out["extra_cost"]))
+        if first["route"].get("toll_unpriced"):
+            text += ", plus tolls not priced here"
+    return text + "."
+
+
+def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arrive_by=False, ruled_out=(),
+              first=None):
     """items: [{"letter", "route", "money", "time_s", "typical_s"}]. Scored on the whole minutes shown; a tie goes
     to the cheaper route. In arrive-by mode time_s runs from the leave-by time to the door (the allow time), so the
     text says the toll route lets you leave later, and gives the typical-drive difference beside it.
+    ruled_out: [(item, why)] for the routes that are listed but cannot be taken. first: the item that arrives first,
+    when it is too late for every route (each item then has "now_s", the seconds to the door when leaving now).
     Returns {"rec", "text", "fee_note", ...}."""
     for it in items:
         it["minutes"] = int(round(it["time_s"] / 60.0))
@@ -1370,15 +1421,44 @@ def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arr
     rec = min(items, key=lambda it: (round(it["score"], 2), round(it["money"], 2)))
     out = {"rec": rec["letter"], "value_of_time": vot, "scores": {it["letter"]: round(it["score"], 2) for it in items}}
     fast = items[0]
-    free = next((it for it in items if not it["route"].get("has_tolls")), None)
-    if free is None and fast["route"].get("etr"):   # border trip: compare with the route that leaves the 407
-        free = next((it for it in items if it is not fast and not it["route"].get("etr")
-                     and it["route"].get("label") == "without 407"), None)
+
+    def cheaper_way(its):
+        """The route to compare the tolls with: one without any, on a border trip the one that leaves the 407."""
+        got = next((it for it in its if not it["route"].get("has_tolls")), None)
+        if got is None and fast["route"].get("etr"):
+            got = next((it for it in its if it is not fast and not it["route"].get("etr")
+                        and it["route"].get("label") == "without 407"), None)
+        return got
+
+    def tag(it):
+        text = LABELS.get(it["route"].get("label"), it["route"].get("label") or "").lower()
+        return text + (", tolls not priced" if it["route"].get("toll_unpriced") else "")
+    free = cheaper_way(items)
+    gone = cheaper_way([it for it, _why in ruled_out])
+    why = dict((it["letter"], text) for it, text in ruled_out)
+    top = next((it for it, _why in ruled_out if it["route"].get("label") == "fastest"), None)
     has_etr = any(it["route"].get("etr") for it in items)
     what = "The 407" if fast["route"].get("etr") else "The toll route"
     unpriced = bool(fast["route"].get("toll_unpriced"))   # money leaves out tolls the engine reported off the 407
+    back = fast.get("back") or {}
     if not fast["route"].get("has_tolls"):
         lead = "No tolls on the fastest route."
+        if top is not None:   # the routes left start with a slower one
+            lead = "The fastest route, %s, is ruled out: %s. %s has no tolls." % (top["letter"], why[top["letter"]],
+                                                                                 fast["letter"])
+        if back.get("has_tolls"):
+            paid = route_tolls(back, transponder)
+            lead = "%s on the way there, but its way back %s." % (lead[:-1], (
+                "pays %s (counted above)%s" % (dc.money(paid), " and tolls not priced here"
+                                               if back.get("toll_unpriced") else "")) if paid else
+                "has tolls not counted here")
+    elif free is None and gone is not None:
+        extra = fast["money"] - gone["money"]
+        out["ruled_out"] = {"letter": gone["letter"], "why": why[gone["letter"]], "extra_cost": round(extra, 2)}
+        lead = "%s (%s) is ruled out: %s. %s costs %s%s%s%s." % (
+            gone["letter"], tag(gone), why[gone["letter"]], fast["letter"],
+            dc.money(extra) + " more" if extra > 0 else "no more", " than it" if extra > 0 else "",
+            ", there and back" if round_trip else "", ", plus tolls not priced here" if unpriced else "")
     elif free is None:
         lead = "Every route found has tolls."
     else:
@@ -1412,11 +1492,9 @@ def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arr
                                 else ", there and back.")
         if tail:
             lead = lead[:-1] + tail
-    rec_route = rec["route"]
-    tag = LABELS.get(rec_route.get("label"), rec_route.get("label", "")).lower()
-    if rec_route.get("toll_unpriced"):
-        tag += ", tolls not priced"
-    out["text"] = "%s At $%g/h of your time: take %s (%s)." % (lead, vot, rec["letter"], tag)
+    out["text"] = "%s At $%g/h of your time: take %s (%s)." % (lead, vot, rec["letter"], tag(rec))
+    if first is not None:
+        out["text"] = too_late_text(items, first, tag(first), out)
     if has_etr and not transponder:
         out["fee_note"] = ("Without a transponder 407 ETR also bills a %s account fee in any month you drive on it %s"
                            % (fee_text(*[it["route"] for it in items]),
@@ -1896,12 +1974,12 @@ def hub_limit(op, park_from, stay_h):
     return None
 
 
-def _fmt_backup(b, by):
+def _fmt_backup(b, by, clock=th.fmt_t):
     if not b:
         return None
-    out = {"board": th.fmt_t(b.get("board", 0)), "arrive": th.fmt_t(b.get("arrive", 0)), "route": b.get("route") or ""}
+    out = {"board": clock(b.get("board", 0)), "arrive": clock(b.get("arrive", 0)), "route": b.get("route") or ""}
     if by and b.get("book_by") is not None:
-        out["leave_by"] = th.fmt_t(b["book_by"])
+        out["leave_by"] = clock(b["book_by"])
     return out
 
 
@@ -1958,7 +2036,14 @@ def park_and_ride(o, d, when, arrive_by, cost_per_km, stay_h, drive_total, park_
     if drive_rt is None:
         drive_rt = 2 * drive_total + (park_cost or 0.0)
     day = ctx.get("day") or when.date()
-    base = dt.datetime.combine(day, dt.time())
+    # trip_hubs counts its times from base_date, which is the day before the drive for an early deadline
+    counted = res.get("base_date")
+    base = dt.datetime.combine(dt.date.fromisoformat(str(counted)[:10]) if counted else day, dt.time())
+
+    def clock(sec):
+        """A hub time as the drive's own times are printed: with its date when that is not the day of the drive.
+        Without a base_date the day is not certain, so none is named."""
+        return dc.fmt_clock(base + dt.timedelta(seconds=int(sec)), day) if counted else th.fmt_t(sec)
     door, drive_leave = ctx.get("door"), ctx.get("drive_leave")
     entries, dropped, limited, seen = [], 0, [], set()
     for op in list(res.get("pareto") or []) + list(res.get("others") or []):
@@ -2008,21 +2093,22 @@ def park_and_ride(o, d, when, arrive_by, cost_per_km, stay_h, drive_total, park_
             "parking": {"text": _parking_text(p), "cost": p.get("cost") if isinstance(p, dict) else None,
                         "price_unknown": park_unknown or (p.get("price_unknown") if isinstance(p, dict) else None),
                         "basis": p.get("basis") if isinstance(p, dict) else None},
-            "leave_by": th.fmt_t(leave_s), "leave_s": leave_s,
-            "board": th.fmt_t(op.get("board", first.get("depart", 0))),
-            "route": th.leg_name(first) if first else "", "arrive": th.fmt_t(op.get("arrive", 0)),
+            "leave_by": clock(leave_s), "leave_s": leave_s,
+            "board": clock(op.get("board", first.get("depart", 0))),
+            "route": th.leg_name(first) if first else "", "arrive": clock(op.get("arrive", 0)),
             "arrive_s": op.get("arrive"), "car_cost": round(car, 2), "fare": fare, "fare_missing": missing or None,
             "total_one_way": round(car + fare, 2) if fare is not None else None,
             "car_rt": round(car_rt, 2), "rt_total": rt_total, "drive_rt": round(drive_rt, 2),
             "later_min": later, "leave_later_min": leave_later,
-            "backup": _fmt_backup(op.get("backup"), arrive_by)})
+            "backup": _fmt_backup(op.get("backup"), arrive_by, clock)})
     if limited:
         warnings.append("park and ride: left out %s" % "; ".join(limited))
     options = select_options(entries, arrive_by, vot=float(30.0 if ctx.get("vot") is None else ctx["vot"]))
     checked = len(seen)
-    return {"ran": True, "command": cmd, "options": options, "checked": res.get("hubs_with_service") or checked,
-            "candidates": checked, "dropped": dropped, "drive_total": round(drive_total, 2), "drive_rt": round(drive_rt, 2),
-            "park_cost": park_cost, "traffic_factor": ctx.get("traffic_factor"), "safety_min": ctx.get("safety_min")}
+    return {"ran": True, "command": cmd, "base_date": base.date(), "options": options,
+            "checked": res.get("hubs_with_service") or checked, "candidates": checked, "dropped": dropped,
+            "drive_total": round(drive_total, 2), "drive_rt": round(drive_rt, 2), "park_cost": park_cost,
+            "traffic_factor": ctx.get("traffic_factor"), "safety_min": ctx.get("safety_min")}
 
 
 # --------------------------------------------------------------------------- the plan
@@ -2092,6 +2178,11 @@ def parse_slots(rules):
     return out
 
 
+def late_text(seconds):
+    """'on time' or '12 min late', rounded up to the minute."""
+    return "on time" if seconds <= 0 else "%s late" % dc.fmt_dur(60 * math.ceil(seconds / 60.0))
+
+
 def pick_slot(slots, arrive, min_left_min=120):
     """The latest slot that has started by `arrive` with min_left_min left, else the next one to start."""
     day = arrive.date()
@@ -2112,6 +2203,8 @@ def validate(args):
     for f in ("car", "save_car", "forget_car", "no_saved_car"):
         if not hasattr(args, f):
             setattr(args, f, None)
+    if args.arrive_by and (args.depart or "now").strip().lower() != "now":
+        raise SystemExit("give --depart or --arrive-by, not both")
     if args.save_car and args.forget_car:
         raise SystemExit("--save-car and --forget-car cannot be combined")
     ev_set = [f for f in EV_FLAGS if getattr(args, f, None) not in (None, False)]
@@ -2151,6 +2244,7 @@ def _plan(args):
         warnings.append("the origin is outside the bundled region files, so the times you gave and the times shown "
                         "are %s time; if the origin keeps another clock (northwestern Ontario is on Central time), "
                         "rerun with --tz ZONE, an IANA name such as America/Winnipeg" % DEFAULT_TZ)
+    warnings.extend(off_terminal_notes(regions, (("origin", o_lat, o_lon), ("destination", d_lat, d_lon))))
     holidays = dc.holidays_for(regions)
     now, _ = th.local_now(tzname, region)
     arrive_by = bool(args.arrive_by)
@@ -2269,7 +2363,8 @@ def _plan(args):
         sources.append("car: %s" % _nrcan_text(car_block))
     if not ev:
         fuel = car_block.get("fuel") or ("diesel" if args.vehicle == "diesel" else "regular")
-        price = fuel_price(o_lat, o_lon, fuel, warnings, args.fuel_price, province_of(o_info))
+        price = fuel_price(o_lat, o_lon, fuel, warnings, args.fuel_price, province_of(o_info),
+                           today=now.date())
         if price.get("date"):
             sources.append(("fuel: stored Ontario average, week of %s (survey file unavailable)" if price.get("fallback")
                             else "Ontario fuel survey week of %s") % price["date"])
@@ -2544,8 +2639,16 @@ def _plan(args):
             money += back["energy_cost"] + route_tolls(back, args.transponder)
             time_s += (back.get("typical_s") or 0.0) + back["charge_s"] + (back.get("border_s") or 0.0)
         fee = account_fees(r, back) if count_fee else 0.0
-        return {"letter": chr(65 + i), "route": r, "money": money + fee, "fee": fee, "time_s": time_s,
+        return {"letter": chr(65 + i), "route": r, "back": back, "money": money + fee, "fee": fee, "time_s": time_s,
                 "typical_s": (r.get("typical_s") or 0.0) + en["extra_s"] + border_s(r)}
+
+    def leaving_now(it):
+        """How late you are at the door (seconds, negative when early) if you leave now on this route: by the allow
+        time, and by the typical time. The 5 minutes spare of a leave-by time are not counted."""
+        r = dr.retime(copy.deepcopy(it["route"]), now, opts)
+        rest = (search_min + walk_min) * 60.0 + energy[id(it["route"])]["extra_s"] + border_s(it["route"])
+        return [dc.elapsed_s(deadline, dc.add_s(now, (r.get(k) or 0) + rest, tzname, region), tzname, region)
+                for k in ("plan_s", "typical_s")]
 
     def decide():
         """(items, trade-off, recommended item, notes for WARNINGS) for the routes as timed now; called again
@@ -2554,20 +2657,27 @@ def _plan(args):
         its = [item_for(i, r) for i, r in enumerate(routes)]
         for it in its:
             back = returns.get(id(it["route"]))
+            if it["route"].get("label") == "toll-free" and (back or {}).get("has_tolls"):   # a bridge tolled one way
+                it["route"]["label"] = "without 407" if its[0]["route"].get("etr") else "alternative"
             for b in (it["route"].get("bridges") or []) + ((back or {}).get("bridges") or []):
                 if b.get("cad") is None:
                     notes.append("%s charges in US dollars only (%s); not in the totals" % (b["name"], b["text"]))
             if it["route"].get("toll_unpriced") or (back or {}).get("toll_unpriced"):
                 notes.append("%s has tolls this planner does not price (only the 407 ETR and the listed border "
                              "crossings are); its total leaves them out" % it["letter"])
-        cands = its
+        cands, ruled_out, too_late = its, [], False
         if arrive_by:
             late = [it for it in its if it["route"]["leave_by"] < now]
             if len(late) == len(its):
-                notes.append("the deadline cannot be met any more: even the fastest route needed you to leave by %s"
-                             % dc.fmt_clock(min(r["leave_by"] for r in routes)))
+                last = max(its, key=lambda it: it["route"]["leave_by"])
+                notes.append("every leave-by time has passed: the latest was %s, on route %s" % (
+                    dc.fmt_clock(last["route"]["leave_by"], now), last["letter"]))
+                # a deadline long gone is a wrong date (its own warning says so), not a late start
+                too_late = dc.elapsed_s(deadline, now, tzname, region) < 12 * 3600
             elif late:
                 cands = [it for it in its if it not in late]
+                ruled_out += [(it, "you needed to leave by %s" % dc.fmt_clock(it["route"]["leave_by"], now))
+                              for it in late]
                 notes.append("%s needed you to leave by %s (already past), so %s not recommended" % (
                     " and ".join(it["letter"] for it in late),
                     " / ".join(dc.fmt_clock(it["route"]["leave_by"]) for it in late),
@@ -2587,10 +2697,23 @@ def _plan(args):
         stuck = [it for it in cands if no_charge(it)]
         if stuck and len(stuck) < len(cands):
             cands = [it for it in cands if it not in stuck]
+            ruled_out += [(it, "its charging could not be planned (its total has that energy at the home rate)")
+                          for it in stuck]
             notes.append("%s cannot be driven on the fast chargers found (see CHARGING), so %s not recommended" % (
                 " and ".join(it["letter"] for it in stuck), "it is" if len(stuck) == 1 else "they are"))
+        first = None
+        if too_late:
+            for it in its:
+                it["late_s"] = leaving_now(it)
+                it["now_s"] = it["late_s"][0] + dc.elapsed_s(now, deadline, tzname, region)
+            first = min(cands, key=lambda it: (it["now_s"] // 60, it["late_s"][1] // 60, it["money"]))
+            by_allow, typical = (", ".join("%s %s" % (it["letter"], late_text(it["late_s"][k])) for it in its)
+                                 for k in (0, 1))
+            notes.append("leaving now (%s) you are at the door, by the allow time: %s; on a typical drive: %s" % (
+                dc.fmt_clock(now), by_allow, typical))
         t = trade_off(cands, args.value_of_time, args.transponder, args.round_trip,
-                      fee_included=count_fee and any(it["fee"] for it in its), arrive_by=arrive_by)
+                      fee_included=count_fee and any(it["fee"] for it in its), arrive_by=arrive_by,
+                      ruled_out=ruled_out, first=first)
         if not count_fee and not args.transponder and t.get("fee_note"):
             t["fee_note"] = "407 ETR account fee not counted (--407-this-month)."
         return its, t, next(it for it in its if it["letter"] == t["rec"]), notes
@@ -2733,6 +2856,8 @@ def _plan(args):
             " (%s)" % (best.get("check") or {}).get("url") if (best.get("check") or {}).get("url") else ""))
     if arrive_by and rdep:
         res["arrival"]["leave_in_min"] = round(dc.elapsed_s(now, rdep, tzname, region) / 60.0)
+        if rec.get("late_s"):
+            res["arrival"]["leaving_now"] = dict(zip(("allow", "typical"), map(late_text, rec["late_s"])))
     if slot:
         res["arrival"]["slot"] = {"start": slot[0], "end": slot[1]}
     if leave_at and at_door and leave_at <= at_door:
@@ -2953,9 +3078,9 @@ def route_lines(row, res):
     fee_back = bool(fee_txt) and account_fees(row, row.get("return")) > account_fees(row)
     if fee_back and row.get("etr"):
         fee_txt = ", incl. %s in account fees for two months" % dc.money(row["account_fee"])
-    total = "total ~%s%s%s" % (dc.money(row["money"]), tp_txt, fee_txt)
-    if res["round_trip"]:
-        total = "round trip total ~%s%s%s" % (dc.money(row["money"]), tp_txt, fee_txt)
+    total = "%s%s and tolls ~%s%s%s" % ("round trip " if res["round_trip"] else "",
+                                        "energy" if en.get("kind") == "ev" else "fuel", dc.money(row["money"]), tp_txt,
+                                        fee_txt)
     if not row.get("has_tolls") and not res["round_trip"] and not row.get("notes") and not row.get("delays"):
         return ["  " + head + ", %s, %s" % (en["text"].split(" (")[0], total)]
     lines = ["  " + head]
@@ -3391,7 +3516,8 @@ def render(res):
             L += sec("WARNINGS", res["warnings"][0], res["warnings"][1:])
         return plain_text(L)
     eng = routes[0].get("engine")
-    how = ("TomTom live traffic" if eng == "tomtom" else
+    how = ("TomTom live traffic" if eng == "tomtom" and routes[0].get("traffic") == "live" else
+           "TomTom typical traffic for the time of the trip, not live" if eng == "tomtom" else
            "%s free-flow times x time-of-day traffic (no live traffic; set TOMTOM_API_KEY)" % ENGINES.get(eng, eng))
     wx = res.get("weather") or {}
     L += sec("ROUTING", "%s; weather: %s" % (how, wx.get("text") or "unknown"),
@@ -3399,7 +3525,8 @@ def render(res):
     if res.get("car"):
         first, rest = car_lines(res)
         L += sec("CAR", first, rest)
-    L.append("ROUTES")
+    L += sec("ROUTES", "costs are %s and tolls; parking is extra (see PARKING)" % (
+        "energy" if res.get("vehicle") == "ev" else "fuel"))
     for row in routes:
         L += route_lines(row, res)
     tr = res["trade_off"]
@@ -3424,6 +3551,14 @@ def render(res):
         lim = a.get("leave_in_min")
         if isinstance(lim, (int, float)) and 0 <= lim < 5:
             first += " That is %s: leave now." % ("now" if lim < 1 else "in %d min" % lim)
+        elif isinstance(lim, (int, float)) and lim < 0:
+            first += " That time has passed"
+            ln = a.get("leaving_now")
+            if ln:
+                first += ": leave now and you are %s" % ln["allow"]
+                if ln["typical"] != ln["allow"]:
+                    first += " by the allow time, %s on a typical drive" % ln["typical"]
+            first += "."
         rest = ["Typical drive: arrive at %s about %s." % (lot, dc.fmt_clock(a["at_lot"], day))] if a.get("at_lot") \
             else []
     else:
@@ -3594,9 +3729,8 @@ def build_parser():
     pos = _num_arg(0, lo_open=True)
     ap.add_argument("--origin", help="'lat,lon' or an address (required)")
     ap.add_argument("--dest", help="'lat,lon' or an address (required)")
-    g = ap.add_mutually_exclusive_group()
-    g.add_argument("--depart", default="now", help="'YYYY-MM-DD HH:MM', 'HH:MM' or 'now' (local time)")
-    g.add_argument("--arrive-by", help="be at the door by 'YYYY-MM-DD HH:MM' or 'HH:MM'")
+    ap.add_argument("--depart", default="now", help="'YYYY-MM-DD HH:MM', 'HH:MM' or 'now' (local time)")
+    ap.add_argument("--arrive-by", help="be at the door by 'YYYY-MM-DD HH:MM' or 'HH:MM' (instead of --depart)")
     ap.add_argument("--tz", help="IANA time zone for the times you give and the times printed, for an origin on "
                                  "another clock (default: the region file's, America/Toronto)")
     s = ap.add_mutually_exclusive_group()

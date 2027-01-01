@@ -202,7 +202,7 @@ class FuelTests(unittest.TestCase):
         w = []
         with mock.patch.object(dc, "fetch", side_effect=OSError("down")):
             p = dp.fuel_price(MILTON[0], MILTON[1], "regular", w)
-        self.assertAlmostEqual(p["per_l"], 1.843)
+        self.assertAlmostEqual(p["per_l"], dp.costs()["fuel"]["fallback"]["c_per_l"]["regular"] / 100.0)
         self.assertTrue(any("could not be fetched" in x for x in w))
 
     def test_outside_ontario_warns(self):
@@ -423,7 +423,7 @@ class PlanTests(unittest.TestCase):
         # F15: no transponder, so the $5 monthly account fee is counted once for the 407 route
         self.assertAlmostEqual(a["money"], one_way + a["energy"]["cost"] + a["return"]["tolls"] + 5.0, places=2)
         self.assertEqual(a["account_fee"], 5.0)
-        self.assertIn("round trip total", text)
+        self.assertIn("round trip fuel and tolls", text)
         self.assertIn("Return: leave", text)
         self.assertIn("(Thanksgiving)", text)
         self.assertIsNone(res["park_and_ride"])   # Grand Bend is outside the GTHA

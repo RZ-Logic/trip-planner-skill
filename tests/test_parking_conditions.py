@@ -82,6 +82,15 @@ class OsmFeeConditions(unittest.TestCase):
         x = osm(SAT, 4, fee="yes", charge="3 CAD/hour", fee__conditional="no @ Sa-Su")
         self.assertEqual((x["cost"], x["cost_text"]), (0.0, pk.UNVERIFIED_FREE_TEXT))
         self.assertEqual(osm(WED, 4, fee="yes", charge="3 CAD/hour", fee__conditional="no @ Sa-Su")["cost"], 12.0)
+        # another clause that charges during the stay, or that cannot be read, wins over the free one
+        for more in ("yes @ Sa 12:00-18:00", "yes @ (Sep 16 - May 14)"):
+            self.assertIsNone(osm(SAT, 4, fee="yes", fee__conditional="no @ Sa-Su; " + more)["cost"], more)
+
+    def test_paid_hours_that_name_holidays(self):
+        # a holiday Saturday under "Mo-Fr,PH": paid, so the hourly price must not vanish on the weekend
+        x = osm(SAT, 4, holidays=("2027-01-09",), fee="no", charge="1 CAD/hour",
+                fee__conditional="yes @ (Mo-Fr,PH 09:00-17:00)")
+        self.assertEqual(x["cost"], 4.0)
 
     def test_condition_on_the_length_of_the_stay(self):
         tags = {"fee": "yes", "fee__conditional": "no @ stay < 1 hours"}
@@ -135,13 +144,14 @@ class OsmFeeConditions(unittest.TestCase):
 
 
 class ParkAndRideFeeConditions(unittest.TestCase):
-    def park(self, arrive, hours, **tags):
+    def park(self, arrive, hours, blocks=(), **tags):
         """c["parking"] of a hub with one stop beside one OpenStreetMap park and ride lot."""
         t = {k.replace("__", ":"): v for k, v in tags.items()}
         el = {"type": "way", "id": 9, "center": {"lat": 43.70, "lon": -79.50},
               "tags": dict(t, amenity="parking", park_ride="yes")}
-        net = mock.Mock(conns=[], trips=[], stop_name={"S": "Main St"}, stop_lat={"S": 43.70}, stop_lon={"S": -79.50})
-        kept, _s = th.hub_parking(net, [{"lat": 43.70, "lon": -79.50, "stops": ["S"]}], [], th.parse_osm_lots([el]),
+        net = mock.Mock(conns=[(0, 60, "S", "S", 0)] if blocks else [], trips=[(0, "Rail", "", "", 2)],
+                        stop_name={"S": "Main St"}, stop_lat={"S": 43.70}, stop_lon={"S": -79.50})
+        kept, _s = th.hub_parking(net, [{"lat": 43.70, "lon": -79.50, "stops": ["S"]}], blocks, th.parse_osm_lots([el]),
                                   hours * 60, arrive.date(), set(), arrive=arrive)
         return kept[0]["parking"]
 
@@ -153,6 +163,13 @@ class ParkAndRideFeeConditions(unittest.TestCase):
         self.assertIn("yes @ (Mo-Fr 06:00-18:00)", p["text"])
         self.assertTrue(self.park(SAT, 8, **tags)["free"])
         self.assertEqual(self.park(WED, 8, charge="$1/hr", **tags)["cost"], 8.0)
+
+    def test_station_without_free_parking_is_never_free(self):
+        block = {"agencies": [{"agency": "Rail", "price": {"free": True}, "text": "free",
+                               "no_free_parking": ["Main St"]}]}
+        p = self.park(SAT, 8, blocks=[block], fee="yes", fee__conditional="no @ Sa-Su")
+        self.assertTrue(p["price_unknown"])
+        self.assertIn("no free parking at this station", p["text"])
 
     def test_station_lot_free_on_weekends(self):
         tags = {"fee": "yes", "fee__conditional": "no @ Sa-Su"}
@@ -271,6 +288,7 @@ class RateTexts(unittest.TestCase):
     def test_free_first_hours_on_some_days_only(self):
         self.check([
             ("$2/hr, first hour free on Sundays", WED, 2, 4.0), ("$2/hr, first hour free on Sundays", SUN, 2, 2.0),
+            ("First hour free Sundays $2/hr", WED, 3, 6.0), ("First hour free Sundays $2/hr", SUN, 3, 4.0),
             ("$3/hr, first hour free Mon-Fri", SAT, 2, 6.0), ("$3/hr, first hour free Mon-Fri", SAT, 5, 15.0),
             ("$3/hr, first hour free Mon-Fri", WED, 2, 3.0), ("$3/hr, first hour free weekdays", SAT, 2, 6.0),
             ("$3/hr, first hour free weekdays", SAT, 1, 3.0), ("$3/hr, first hour free weekdays", WED, 1, 0.0),

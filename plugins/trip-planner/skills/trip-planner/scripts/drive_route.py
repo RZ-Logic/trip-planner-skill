@@ -1078,9 +1078,11 @@ def retime(route, depart, opts):
         at = tor(entry) if tor else entry   # entry_time stays on the trip's clock; the band is Toronto time
         pt = tolls.price_407(sg, at, True)
         pc = tolls.price_407(sg, at, False)
-        sg.update({"entry_time": entry, "band_start": pt["band_start"], "day_type": pt["day_type"],
-                   "toll_transponder": pt["toll"], "toll_camera": pc["toll"], "zones": pt["zones"],
-                   "note": pc["note"], "band_toronto": bool(tor)})
+        sg.update({"entry_time": entry, "band_start": pt["band_start"], "band_end": pt["band_end"],
+                   "day_type": pt["day_type"], "toll_transponder": pt["toll"], "toll_camera": pc["toll"],
+                   "zones": pt["zones"], "note": pc["note"], "band_toronto": bool(tor),
+                   "rates_year": pt["rates_year"], "rates_outdated": pt["rates_outdated"],
+                   "account_fee": pt["account_fee"]})
         tot_tp += pt["toll"]
         tot_cam += pc["toll"]
     route["toll_407_transponder"] = round(tot_tp, 2)

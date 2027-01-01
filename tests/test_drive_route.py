@@ -188,14 +188,16 @@ class TollData(unittest.TestCase):
         self.assertEqual(d["verified"], "2026-10-10")
         self.assertEqual(len(e["interchanges"]), 41)
         self.assertEqual(len(e["zones"]), 12)
-        for direction in ("W", "E"):
-            self.assertEqual([len(r) for r in e["rates"][direction]["weekday"]], [12] * 8)
-            self.assertEqual([len(r) for r in e["rates"][direction]["weekend"]], [12] * 4)
-        self.assertEqual(len(e["bands"]["weekday"]), 8)
-        self.assertEqual(len(e["bands"]["weekend"]), 4)
+        self.assertEqual([(c["year"], c["effective"]) for c in e["charts"]],
+                         [(2026, "2026-01-01"), (2027, "2027-01-01")])
+        for c, weekday_bands in zip(e["charts"], (8, 9)):   # 2027 added a weekday band from 12:30
+            self.assertEqual((len(c["bands"]["weekday"]), len(c["bands"]["weekend"])), (weekday_bands, 4))
+            for direction in ("W", "E"):   # one row per band, one rate per zone
+                for kind in ("weekday", "weekend"):
+                    self.assertEqual([len(r) for r in c["rates"][direction][kind]], [12] * len(c["bands"][kind]))
+            self.assertTrue(c["source"].startswith("https://"))
         for h in ("2026-10-12", "2027-02-15", "2027-03-26", "2027-12-26"):
             self.assertIn(h, e["holidays_priced_as_weekend"])
-        self.assertTrue(e["source"].startswith("https://"))
         for b in d["bridges"]:
             self.assertTrue(b["source"].startswith("https://"), b["name"])
             self.assertEqual(len(b["canada_side"]), 2)
@@ -205,10 +207,21 @@ class TollData(unittest.TestCase):
         self.assertEqual(drt.traffic_data()["verified"], "2026-10-10")
 
     def test_chart_cells(self):
-        r = tolls.data()["etr407"]["rates"]
+        r = tolls.chart_for(dt.date(2026, 10, 14))["rates"]
         self.assertEqual(r["W"]["weekday"][5][7], 108.79)   # zone 8 westbound weekday 15:30 (insauga check)
         self.assertEqual(r["E"]["weekday"][1][5], 106.58)   # zone 6 eastbound weekday 07:00
         self.assertEqual(r["E"]["weekend"][1][11], 84.04)   # zone 12 eastbound weekend 10:00
+
+    def test_chart_cells_2027(self):
+        c = tolls.chart_for(dt.date(2027, 1, 6))   # 407etr.com, 2027 rates and fees for light vehicles
+        r = c["rates"]
+        self.assertEqual(r["E"]["weekday"][1][5], 127.89)   # zone 6 eastbound weekday 07:00
+        self.assertEqual(r["W"]["weekday"][6][7], 130.54)   # zone 8 westbound weekday 15:30
+        self.assertEqual(r["E"]["weekend"][1][11], 100.84)  # zone 12 eastbound weekend 10:00
+        self.assertEqual(r["W"]["weekend"][1][0], 76.12)    # zone 1 westbound weekend 10:00
+        self.assertEqual(c["bands"]["weekday"][4], "12:30")
+        self.assertEqual((c["trip_toll_charge"], c["camera_charge"], c["account_fee_monthly"]), (1.0, 5.4, 5.1))
+        self.assertEqual(tolls.chart_for()["year"], 2027)   # without a date: the newest
 
     def test_no_dashes_in_data_text(self):
         for name in ("tolls", "traffic"):
@@ -249,15 +262,38 @@ class Price407(unittest.TestCase):
         p = tolls.price_407(self.SEG, dt.datetime(2026, 10, 17, 7, 0), True)
         self.assertEqual(p["band_start"], "21:00")
         self.assertEqual(p["day_type"], "weekend")
-        p = tolls.price_407(self.SEG, dt.datetime(2027, 3, 3, 12, 0), False)
-        self.assertIn("2027 rates not published yet", p["note"])
+        p = tolls.price_407(self.SEG, dt.datetime(2026, 3, 3, 12, 0), False)
         self.assertIn("$5 account fee", p["note"])
-        self.assertEqual(p["rates_year"], 2026)
+        self.assertEqual((p["rates_year"], p["rates_outdated"]), (2026, False))
+
+    def test_each_year_uses_its_own_chart(self):
+        # the same zones and clock time, priced a year apart: 2027 has its own rates and a band from 12:30
+        old = tolls.price_407(self.SEG, dt.datetime(2026, 3, 3, 13, 0), False)
+        new = tolls.price_407(self.SEG, dt.datetime(2027, 3, 3, 13, 0), False)
+        self.assertEqual((old["rates_year"], old["band_start"], old["band_end"]), (2026, "10:30", "14:30"))
+        self.assertEqual((new["rates_year"], new["band_start"], new["band_end"]), (2027, "12:30", "14:30"))
+        self.assertGreater(new["toll"], old["toll"])
+        self.assertNotIn("not published", new["note"])   # 1.0.0 said so about rates that had been published
+        self.assertFalse(new["rates_outdated"])
+        self.assertIn("$5.10 account fee", new["note"])
+
+    def test_the_chart_changes_at_midnight_on_its_effective_date(self):
+        self.assertEqual(tolls.price_407(self.SEG, dt.datetime(2026, 12, 31, 23, 59), True)["rates_year"], 2026)
+        p = tolls.price_407(self.SEG, dt.datetime(2027, 1, 1, 0, 0), True)
+        self.assertEqual((p["rates_year"], p["day_type"], p["band_start"]), (2027, "weekend", "21:00"))
+
+    def test_a_year_with_no_chart_uses_the_newest_one_and_says_so(self):
+        p = tolls.price_407(self.SEG, dt.datetime(2031, 3, 3, 12, 0), True)
+        self.assertEqual((p["rates_year"], p["rates_outdated"]), (2027, True))
+        self.assertIn("2027 rates: no 2031 rate chart in this version", p["note"])
+        early = tolls.price_407(self.SEG, dt.datetime(2025, 3, 3, 12, 0), True)   # before the first chart
+        self.assertEqual(early["rates_year"], 2026)
 
     def test_account_fee_note_keeps_cents(self):
         # found while fixing Muse item 11: "$%.0f" would print a $5.50 fee as $6
         data = dict(tolls.data())
-        data["etr407"] = dict(data["etr407"], account_fee_monthly=5.5)
+        data["etr407"] = dict(data["etr407"], charts=[dict(c, account_fee_monthly=5.5)
+                                                      for c in data["etr407"]["charts"]])
         with mock.patch.object(tolls, "data", return_value=data):
             p = tolls.price_407(self.SEG, dt.datetime(2026, 10, 14, 12, 0), False)
         self.assertIn("plus $5.50 account fee", p["note"])
@@ -455,6 +491,9 @@ class Engines(unittest.TestCase):
         self.assertEqual(s["band_start"], "07:00")
         self.assertEqual(s["toll_transponder"], 50.62)
         self.assertEqual(s["toll_camera"], 55.92)
+        # the planner prints these from the segment, so it never has to work out which year's chart applied
+        self.assertEqual((s["rates_year"], s["rates_outdated"], s["band_end"], s["account_fee"]),
+                         (2026, False, "09:30", 5.0))
         self.assertEqual(f["toll_407_transponder"], 50.62)
         self.assertTrue(f["has_tolls"])
         self.assertFalse(t["has_tolls"])

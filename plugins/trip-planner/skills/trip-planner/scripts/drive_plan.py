@@ -1332,14 +1332,30 @@ def route_tolls(route, transponder):
     return t + (route.get("toll_other_cad") or 0.0)
 
 
-def account_fee():
-    """407 ETR's monthly account fee without a transponder (tolls.json account_fee_monthly)."""
-    return float(dc.load_data("tolls")["etr407"].get("account_fee_monthly", 5.0))
+def account_fee(*routes):
+    """407 ETR's monthly account fee without a transponder: from the rate chart that priced the routes' first 407
+    stretch, else from the newest chart."""
+    for r in routes:
+        for s in (r or {}).get("etr") or []:
+            if s.get("account_fee") is not None:
+                return float(s["account_fee"])
+    return float(_mod("tolls").chart_for()["account_fee_monthly"])
 
 
-def fee_text():
-    """The account fee as the texts print it: '$5' for whole dollars, else '$5.50'."""
-    f = account_fee()
+def account_fees(*routes):
+    """What the routes of one trip add in 407 account fees without a transponder: one monthly fee for each calendar
+    month in which they enter the 407 (a trip across the end of a month pays two), 0 when none of them does."""
+    months = {}
+    for r in routes:
+        for s in (r or {}).get("etr") or []:
+            e = s.get("entry_time")
+            months.setdefault((e.year, e.month) if e else None, account_fee({"etr": [s]}))
+    return round(sum(months.values()), 2)
+
+
+def fee_text(*routes):
+    """The account fee as the texts print it: '$5' for whole dollars, else '$5.10'."""
+    f = account_fee(*routes)
     return "$%d" % f if f == int(f) else dc.money(f)
 
 
@@ -1403,7 +1419,8 @@ def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arr
     out["text"] = "%s At $%g/h of your time: take %s (%s)." % (lead, vot, rec["letter"], tag)
     if has_etr and not transponder:
         out["fee_note"] = ("Without a transponder 407 ETR also bills a %s account fee in any month you drive on it %s"
-                           % (fee_text(), "(counted once in the 407 totals above; pass --407-this-month if you already "
+                           % (fee_text(*[it["route"] for it in items]),
+                              "(counted once a month in the 407 totals above; pass --407-this-month if you already "
                               "drive it this month)." if fee_included else "(camera charges are included above)."))
     return out
 
@@ -2513,7 +2530,6 @@ def _plan(args):
                 warnings.append("return trip could not be priced (%s)" % e)
 
     # ---- trade-off
-    fee_amt = account_fee()
     count_fee = not args.transponder and not args.etr_this_month
 
     def item_for(i, r):
@@ -2527,7 +2543,7 @@ def _plan(args):
         if back is not None:
             money += back["energy_cost"] + route_tolls(back, args.transponder)
             time_s += (back.get("typical_s") or 0.0) + back["charge_s"] + (back.get("border_s") or 0.0)
-        fee = fee_amt if count_fee and (r.get("etr") or (back or {}).get("etr")) else 0.0
+        fee = account_fees(r, back) if count_fee else 0.0
         return {"letter": chr(65 + i), "route": r, "money": money + fee, "fee": fee, "time_s": time_s,
                 "typical_s": (r.get("typical_s") or 0.0) + en["extra_s"] + border_s(r)}
 
@@ -2764,7 +2780,7 @@ def _plan(args):
         if args.round_trip:
             drive_rt = rec["money"]
         else:   # the drive back at its own 407 band and direction (a one-way bridge toll is not doubled), the
-                # same energy again, the account fee once
+                # same energy again, the account fee once a month
             drive_rt = 2 * (rec["money"] - rec["fee"]) + rec["fee"]
             try:
                 pr_back = dr.reverse_for_return(rec_r, lot_leave(rec_r)[1], opts)
@@ -2772,7 +2788,7 @@ def _plan(args):
                 warnings.append("park and ride: the drive back could not be priced (%s), so driving there and "
                                 "back is the drive there doubled" % e)
             else:
-                fee = rec["fee"] or (fee_amt if count_fee and pr_back.get("etr") else 0.0)
+                fee = account_fees(rec_r, pr_back) if count_fee else 0.0
                 drive_rt = (rec["money"] - rec["fee"]) + en_r["cost"] + route_tolls(pr_back, args.transponder) + fee
         drive_rt += best_cost or 0.0
         ratio = (rec_r.get("plan_s") or 0) / float(rec_r.get("typical_s") or 1) if rec_r.get("typical_s") else 1.0
@@ -2840,8 +2856,9 @@ def _plan(args):
 
     # ---- sources
     if any(r.get("etr") for r in routes):
-        yr = next((s.get("rates_year") for r in routes for s in r.get("etr") or [] if s.get("rates_year")), 2026)
-        sources.insert(0, "407 ETR %s rate chart" % yr)
+        years = sorted({s["rates_year"] for r in routes + list(returns.values()) for s in r.get("etr") or []
+                        if s.get("rates_year")})
+        sources.insert(0, "407 ETR %s rate chart%s" % (" and ".join(map(str, years)), "s" if len(years) > 1 else ""))
     if parking and parking.get("sources"):
         sources.append("parking: %s" % "; ".join(parking["sources"]))
     sources += parking_attributions(parking)
@@ -2886,7 +2903,7 @@ def band_text(s):
     end = s.get("band_end")
     if not end:
         try:
-            starts = dc.load_data("tolls")["etr407"]["bands"][kind]
+            starts = _mod("tolls").chart_for(s.get("entry_time"))["bands"][kind]
             end = starts[(starts.index(start) + 1) % len(starts)]
         except (KeyError, ValueError, IndexError):
             end = None
@@ -2899,8 +2916,8 @@ def etr_lines(r, transponder, fee):
     for s in r.get("etr") or []:
         out.append("407 ETR %s, %s: %s with a transponder, %s without%s" % (
             DIRS.get(s.get("direction"), ""), band_text(s), dc.money(s.get("toll_transponder") or 0.0),
-            dc.money(s.get("toll_camera") or 0.0), " (+%s account fee that month)" % fee_text() if fee else ""))
-        if s.get("note") and "rates" in s["note"] and "not published" in s["note"]:
+            dc.money(s.get("toll_camera") or 0.0), " (+%s account fee that month)" % fee_text(r) if fee else ""))
+        if s.get("rates_outdated"):
             out.append("  (%s)" % s["note"])
     for b in r.get("bridges") or []:
         out.append("%s: %s" % (b.get("name"), b.get("text")))
@@ -2932,6 +2949,10 @@ def route_lines(row, res):
     etr_any = row.get("etr") or (row.get("return") or {}).get("etr")
     tp_txt = (" with a transponder" if tp else " without a transponder") if etr_any else ""
     fee_txt = ", incl. the %s account fee" % dc.money(row["account_fee"]) if row.get("account_fee") else ""
+    # a return in another calendar month pays the fee again: its own 407 line says so
+    fee_back = bool(fee_txt) and account_fees(row, row.get("return")) > account_fees(row)
+    if fee_back and row.get("etr"):
+        fee_txt = ", incl. %s in account fees for two months" % dc.money(row["account_fee"])
     total = "total ~%s%s%s" % (dc.money(row["money"]), tp_txt, fee_txt)
     if res["round_trip"]:
         total = "round trip total ~%s%s%s" % (dc.money(row["money"]), tp_txt, fee_txt)
@@ -2960,7 +2981,7 @@ def route_lines(row, res):
         if wb.get("text") and wb.get("text") != (res.get("weather") or {}).get("text"):
             bl += "; weather %s" % wb["text"]
         lines.append("     " + bl)
-        lines += ["       " + x for x in etr_lines(back, tp, False)]
+        lines += ["       " + x for x in etr_lines(back, tp, fee_back)]
     lines.append("     " + total)
     return lines
 

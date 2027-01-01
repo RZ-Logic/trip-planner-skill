@@ -1,8 +1,8 @@
 """407 ETR toll engine and border bridge tolls for the driving planner.
 
-Standard library only. Python 3.8+. Data: references/driving/tolls.json (2026 light-vehicle rate chart,
-41 interchanges, fees, holidays priced as weekend, border bridges). The 407 ETR calculator API needs
-reCAPTCHA, so tolls are computed here from the published chart.
+Standard library only. Python 3.8+. Data: references/driving/tolls.json (one light-vehicle rate chart per
+effective date, 41 interchanges, holidays priced as weekend, border bridges). The 407 ETR calculator API
+needs reCAPTCHA, so tolls are computed here from the published charts.
 """
 from __future__ import annotations
 
@@ -19,6 +19,16 @@ def data():
 
 def _etr():
     return data()["etr407"]
+
+
+def chart_for(day=None):
+    """The rate chart in force on `day` (a date): the newest one effective by then, else the oldest in the file;
+    without a day, the newest. Bands, rates and fees change together, so one trip is priced from one chart."""
+    charts = sorted(_etr()["charts"], key=lambda c: c["effective"])
+    if day is None:
+        return charts[-1]
+    in_force = [c for c in charts if c["effective"] <= day.isoformat()]
+    return in_force[-1] if in_force else charts[0]
 
 
 def _chain():
@@ -121,15 +131,16 @@ def holidays_default():
 
 
 def price_407(seg, entry_time, transponder, holidays=None):
-    """Toll in CAD for one 407 ETR trip (seg from segments_407), priced at the band of entry_time."""
-    e = _etr()
+    """Toll in CAD for one 407 ETR trip (seg from segments_407), priced at the band of entry_time in the chart
+    in force on that date. rates_outdated: the trip is in a later year than the newest chart in the file."""
+    e, c = _etr(), chart_for(entry_time.date())
     hol = holidays_default() if holidays is None else set(holidays)
     day = entry_time.date()
     dtype = "weekend" if day.weekday() >= 5 or day.isoformat() in hol else "weekday"
-    starts = e["bands"][dtype]
+    starts = c["bands"][dtype]
     band = band_index(entry_time, starts)   # early morning wraps to the day's own night band (flat rate)
     direction = seg["direction"]
-    rates = e["rates"][direction][dtype][band]
+    rates = c["rates"][direction][dtype][band]
     a, b = sorted((seg["entry_km"], seg["exit_km"]))
     cents, zones = 0.0, []
     for z in e["zones"]:
@@ -138,18 +149,21 @@ def price_407(seg, entry_time, transponder, holidays=None):
             r = rates[z["zone"] - 1]
             cents += over * r
             zones.append({"zone": z["zone"], "km": round(over, 2), "cents_per_km": r})
-    toll = cents / 100.0 + e["trip_toll_charge"] + (0.0 if transponder else e["camera_charge"])
-    notes = ["%d rates" % e["year"]]
-    if entry_time.year > e["year"]:
-        notes[0] += "; %d rates not published yet" % entry_time.year
+    toll = cents / 100.0 + c["trip_toll_charge"] + (0.0 if transponder else c["camera_charge"])
+    notes = ["%d rates" % c["year"]]
+    outdated = entry_time.year > c["year"]
+    if outdated:
+        notes[0] += ": no %d rate chart in this version, so check 407etr.com" % entry_time.year
     if holidays is None and entry_time.year not in _stored_years():
         notes.append("%d holidays computed from Ontario ESA rules" % entry_time.year)
     if not transponder:
-        fee = float(e["account_fee_monthly"])
+        fee = float(c["account_fee_monthly"])
         notes.append("plus %s account fee in any month you use the 407 without a transponder"
                      % ("$%d" % fee if fee == int(fee) else dc.money(fee)))   # '$5', '$5.50', never rounded
-    return {"toll": round(toll, 2), "band_start": starts[band], "day_type": dtype, "direction": direction,
-            "km": round(b - a, 1), "zones": zones, "rates_year": e["year"], "note": "; ".join(notes)}
+    return {"toll": round(toll, 2), "band_start": starts[band], "band_end": starts[(band + 1) % len(starts)],
+            "day_type": dtype, "direction": direction, "km": round(b - a, 1), "zones": zones,
+            "rates_year": c["year"], "rates_outdated": outdated, "account_fee": float(c["account_fee_monthly"]),
+            "note": "; ".join(notes)}
 
 
 SIDE_M = 200.0   # a crossing passes this close to both ends of the bridge (canada_side, us_side)

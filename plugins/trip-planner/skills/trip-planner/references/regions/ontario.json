@@ -10651,6 +10651,7 @@
       "contactless": null,
       "cash": 12.0,
       "currency": "CAD",
+      "pay": "cash or HSAT Smart Card only",
       "approx": "distance-based: $6 local, $12 to or from Grand Bend, $20 Sarnia or London to Goderich",
       "note": "Distance-based: $6 local, $12 long distance (Sarnia or London to Grand Bend; also Beach Bus London-Grand Bend), $20 Sarnia/London to Goderich; children 12 and under free; cash (bring exact) or HSAT Smart Card; Beach Bus is online pre-paid only. $12 used as the common long-distance fare."
     },
@@ -10659,6 +10660,7 @@
       "contactless": null,
       "cash": 12.0,
       "currency": "CAD",
+      "pay": "exact cash, or a card in the Blaise app",
       "approx": "distance-based: $6 or $12",
       "note": "Two adult fare rows, $6 and $12 (St. Marys-Stratford $6; longer trips such as London or Kitchener to Stratford likely $12); seniors/students $5/$10; exact cash (no change) or credit/debit through the Blaise Transit app. $12 used as the common long-distance fare."
     },
@@ -10672,8 +10674,9 @@
     "Parkbus": {
       "card": 90.0,
       "contactless": null,
-      "cash": 90.0,
+      "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Round-trip ticket incl. park admission, online booking only (no cash on board); adult $90, student/senior $81, child 2-12 $45; one-way not sold."
     },
     "Sarnia Transit": {
@@ -10681,6 +10684,7 @@
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash $3.25, children 12 and under free (medium confidence). Card price assumed equal to cash."
     },
     "Stratford Transit": {
@@ -10688,6 +10692,7 @@
       "contactless": null,
       "cash": 3.0,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash $3.00, day pass $7.00; weekends on-demand only. Card price assumed equal to cash."
     },
     "Blue Mountain Link (Collingwood Transit)": {
@@ -10695,20 +10700,23 @@
       "contactless": null,
       "cash": 2.25,
       "currency": "CAD",
+      "pay": "cash or an e-purse card",
       "note": "Flat $2.25 (card e-purse or on board); child 5 and under free; monthly pass $41; no transfers to/from Colltrans in-town routes."
     },
     "Grey Transit Route": {
       "card": 5.0,
       "contactless": null,
-      "cash": 5.0,
+      "cash": null,
       "currency": "CAD",
-      "note": "Adult $5.00, senior/student $4.50; paid by credit/debit when reserving online or by phone (cash not listed), so 'cash' just mirrors the fare."
+      "pay": "card when you reserve, online or by phone",
+      "note": "Adult $5.00, senior/student $4.50; paid by credit/debit when reserving online or by phone (cash not listed)."
     },
     "GOST (Guelph Owen Sound Transportation)": {
       "card": null,
       "contactless": null,
       "cash": 20.0,
       "currency": "CAD",
+      "pay": "exact cash only",
       "approx": "zone fare: $5 to $20 by distance",
       "note": "Zone fares $5-$20, exact cash only; $20 is Guelph or Elora/Fergus to Owen Sound (the common long trip); shorter hops cost less."
     },
@@ -10717,6 +10725,7 @@
       "contactless": null,
       "cash": 6.0,
       "currency": "CAD",
+      "pay": "exact cash or LINX card only",
       "approx": "zone fare: $2, $4 or $6 cash, 10% less by LINX card",
       "note": "Zone fares $2/$4/$6 exact cash, LINX card 10% off; $6 is Barrie Allandale GO to Wasaga (Route 2). Route 4 has its own entry ($2)."
     },
@@ -10725,6 +10734,7 @@
       "contactless": null,
       "cash": 2.0,
       "currency": "CAD",
+      "pay": "exact cash or LINX card only",
       "note": "Route 4 Collingwood-Wasaga: $2 exact cash (one zone); LINX card 10% off, from the Simcoe County Linx entry."
     },
     "Owen Sound Transit": {
@@ -10732,6 +10742,7 @@
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "exact cash",
       "note": "Exact cash $3.25; day pass $9. No service Sundays or stat holidays."
     },
     "Huntsville Transit": {
@@ -10739,6 +10750,7 @@
       "contactless": null,
       "cash": 2.75,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash 2.75 (exact change assumed); 11-ride pass 27.50, monthly 57; student 1.50; Corridor 11 and Blaise passes not valid"
     },
     "Corridor 11 Bus": {
@@ -10746,6 +10758,7 @@
       "contactless": null,
       "cash": 15.0,
       "currency": "CAD",
+      "pay": "cash, or a card in the Blaise app",
       "approx": "distance-based: $5 to $20 by town pair",
       "note": "Distance-based cash fare; 15 is Bracebridge-Orillia or Huntsville-Gravenhurst/Kilworthy/Washago. Others: within a town or adjacent towns 5 (Gravenhurst-Bracebridge, Washago-Orillia, Huntsville-Port Sydney), Huntsville-Bracebridge or Gravenhurst-Orillia 10, Huntsville-Orillia 20. Pre-booked round trips are cheaper (Huntsville-Orillia 30). Cash to driver or prepay by card in Blaise."
     },
@@ -10754,6 +10767,7 @@
       "contactless": null,
       "cash": 2.5,
       "currency": "CAD",
+      "pay": "exact cash, waveCARD or easyPASS",
       "note": "Adult 2.50 exact cash (no change) or waveCARD/easyPASS tap card; student/senior 2.00; 5 and under free"
     },
     "Orillia Transit": {
@@ -10761,6 +10775,7 @@
       "contactless": null,
       "cash": 2.0,
       "currency": "CAD",
+      "pay": "exact cash or a cOnnect pass",
       "note": "Exact cash 2.00 or cOnnect pass; reduced fares until 2027-03-31"
     },
     "Barrie Transit": {
@@ -10768,21 +10783,24 @@
       "contactless": null,
       "cash": 3.5,
       "currency": "CAD",
-      "note": "Adult cash 3.50, senior 3.00, 12 and under free (directory listing, medium confidence)"
+      "pay": "exact cash, Barrie ride card or HotSpot app",
+      "note": "Adult 3.50 (barrie.ca, read 2027-01-01): exact cash, ride card or the HotSpot app; senior 3.00, 12 and under free (directory listing, medium confidence)"
     },
     "Midland Transit": {
       "card": null,
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Mid-Pen Transit adult 3.25, senior 2.75, 6 and under free (2025 directory listing, medium confidence)"
     },
     "Megabus (Coach Canada)": {
       "card": 29.99,
       "contactless": null,
-      "cash": 29.99,
+      "cash": null,
       "currency": "CAD",
-      "note": "Dynamic online fares, no cash on board (cash value repeats the online fare). Most common sampled fare Toronto-Kingston CA$29.99 (range 14.99-59.99); Toronto-Ottawa 29.99-49.99; Toronto-Brockville 29.99-79.99; 2711 from Mississauga/Pearson/Yorkdale: Port Hope 35.99-39.99, Trenton 42.99-49.99, Belleville 44.99-49.99, Napanee/Kingston 50.00-64.99. Sampled 2026-10-10 for Oct 14-18 travel."
+      "pay": "online booking only",
+      "note": "Dynamic online fares, no cash on board. Most common sampled fare Toronto-Kingston CA$29.99 (range 14.99-59.99); Toronto-Ottawa 29.99-49.99; Toronto-Brockville 29.99-79.99; 2711 from Mississauga/Pearson/Yorkdale: Port Hope 35.99-39.99, Trenton 42.99-49.99, Belleville 44.99-49.99, Napanee/Kingston 50.00-64.99. Sampled 2026-10-10 for Oct 14-18 travel."
     },
     "MTO Wolfe Island Ferry": {
       "card": 0,
@@ -10796,6 +10814,7 @@
       "contactless": null,
       "cash": 2.5,
       "currency": "CAD",
+      "pay": "exact cash or a prepaid ticket",
       "note": "adult exact cash, no change; senior/youth CA$2.00; prepaid tickets and passes"
     },
     "Brockville Transit": {
@@ -10803,6 +10822,7 @@
       "contactless": null,
       "cash": 2.75,
       "currency": "CAD",
+      "pay": "exact cash or an e-purse card",
       "note": "exact cash; e-purse stored-value cards from City Hall; River Route CA$5.00; under 14 free"
     },
     "Peterborough Transit": {
@@ -10810,6 +10830,7 @@
       "contactless": null,
       "cash": 3.5,
       "currency": "CAD",
+      "pay": "cash or the HotSpot app",
       "note": "single; two-ride CA$7.00; HotSpot app accepted; children 12 and under free; transfers valid 90 min"
     },
     "WEGO (Niagara Parks)": {
@@ -10817,6 +10838,7 @@
       "contactless": null,
       "cash": 16.0,
       "currency": "CAD",
+      "pay": "buy the pass online or at a Niagara Parks Welcome Centre",
       "note": "WEGO 24-hour pass, adult CAD 16 (child 3-12 CAD 12; 48-hour CAD 20/16); one pass covers 602 Blue, 603 Green and 604 NOTL shuttle, so a 603 plus 604 trip costs one pass, not two; buy online at niagaraparks.com/wego or at Niagara Parks Welcome Centres (Floral Clock, Fort George); not in the Transit app; on-board sale unconfirmed"
     },
     "Ride Norfolk": {
@@ -10824,6 +10846,7 @@
       "contactless": null,
       "cash": 15.0,
       "currency": "CAD",
+      "pay": "exact cash, Ride Norfolk ticket or Blaise app",
       "note": "Brantford route one way, adult CAD 15 (senior/youth CAD 10); exact cash, Ride Norfolk tickets or the Blaise app at the same price; booking required"
     },
     "Niagara Region Transit 602": {
@@ -10845,6 +10868,7 @@
       "contactless": null,
       "cash": 20.0,
       "currency": "CAD",
+      "pay": "exact cash only",
       "approx": "distance-based: $5 to $20",
       "note": "Route 4 fares depend on distance, $5 to $20, exact cash only (card and app payment are planned for 2026 but not live). Official table: Sarnia (Bayside or Lambton Mall) to London (Woodward/Oxford, YMCA Waterloo St, Fanshawe College) $20; Sarnia-Komoka $15; Sarnia to Adelaide-Metcalfe, Strathroy or Mount Brydges $10; Bayside-Lambton Mall $5; Adelaide-Metcalfe, Strathroy or Mount Brydges to London $10; those three with each other or to Komoka $5; Komoka-London $5; within London $5. $20 is the full Sarnia-London run, so short hops are overstated."
     },
@@ -10853,6 +10877,7 @@
       "contactless": 26.99,
       "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Online only; prices vary by date and demand (no cash on board). Most common sampled adult one-way CA$26.99 for both Toronto-Wellington Rd and Toronto-Western, either direction (range 9.99-48.99; $1 promo seats seen; Thanksgiving weekend 33.99-48.99; Tue/Wed often 24.99-29.99). Sampled 2026-10-10 for 2026-10-11..10-26 and dates to 2027-01-05."
     },
     "Onex": {
@@ -10860,6 +10885,7 @@
       "contactless": 26.99,
       "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Online only; prices vary by date, time and demand (Flex fare shown; Premium refundable fare is about $7 more). Most common sampled one-way Flex fare 2026-10-11..10-26: Toronto/Pearson/Mississauga-London $26.99 (range 24.99-42.99), London-Toronto $26.99 (22.99-36.99), Pearson-Toronto Downtown $24.99, Brampton/Toronto-Kingston $28.99 (to 44.99), -Ottawa $34.99 (to 50.99), Ottawa-Toronto area $22.99, Kingston-Toronto area $16.99, Toronto/Pearson-Niagara Falls ON $31.99, -Buffalo Airport $39.99-45.99; Jan-Feb 2027 London trips mostly $24.99. Whether HST or booking fees are added at checkout was not checked."
     }
   },

@@ -189,6 +189,20 @@
  ],
  "usd_cad": {"rate": 1.4271, "date": "2026-10-09", "source": "https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=1", "note": "Bank of Canada daily average; converts tolls charged only in US dollars so they count in the trade-off; a card adds its own FX fee"},
  "bridges_rule": "a crossing counts only when the route passes within 200 m of canada_side and of us_side, in driving order (direction from that order)",
+ "free_roads_rule": "free_roads of a crossing: US roads that meet it and charge no toll themselves, so a toll flag on a piece that starts or ends at the crossing is the crossing's. Michigan has no toll roads, only toll bridges and a tunnel (https://legislature.mi.gov/documents/2019-2020/billanalysis/House/pdf/2019-HLA-0517-44237267.pdf); Interstate 81 is not one of New York's toll roads (https://thruway.ny.gov/oursystem). Interstates 90 and 190 do have tolls: never list them.",
+ "unpriced_tolls": [
+  {
+   "name": "the New York State Thruway toll for driving onto Grand Island on Interstate 190",
+   "check": "https://tollcalculator.thruway.ny.gov",
+   "gates": [
+    {"from": [43.07441, -78.99093], "to": [43.06342, -78.99092]},
+    {"from": [42.9952, -78.93072], "to": [43.0012, -78.94107]}
+   ],
+   "source": "https://tollcalculator.thruway.ny.gov/index.aspx?Entry=nsnex&Exit=m53x&class=1&isret=return",
+   "note": "southbound on the north bridge and northbound on the south bridge, no toll off the island; US$1.05 with a New York E-ZPass, US$1.84 otherwise (read 2027-01-01), not priced here",
+   "located": "OSM ways 93788359 (North Grand Island Bridge) and 4374883 (South Grand Island Bridge) via Nominatim, 2027-01-01"
+  }
+ ],
  "bridges": [
   {
    "name": "Peace Bridge",
@@ -249,6 +263,7 @@
    "radius_m": 400,
    "canada_side": [42.30782, -83.07123],
    "us_side": [42.31582, -83.0769],
+   "free_roads": ["I-75", "I-96"],
    "into_canada": {"cad": 14.0, "usd": 10.0, "text": "US$10.00 (card or E-ZPass) or C$14.00 cash, each way"},
    "into_us": {"cad": 14.0, "usd": 10.0, "text": "US$10.00 (card or E-ZPass) or C$14.00 cash, each way"},
    "source": "https://www.ambassadorbridge.com/auto-toll-rates/",
@@ -262,6 +277,7 @@
    "radius_m": 500,
    "canada_side": [42.2846, -83.09343],
    "us_side": [42.29147, -83.10114],
+   "free_roads": ["I-75"],
    "into_canada": {"cad": 8.0, "usd": 5.75, "text": "US$5.75 or C$8.00, collected at the Windsor port of entry"},
    "into_us": {"cad": 8.0, "usd": 5.75, "text": "US$5.75 or C$8.00, collected at the Windsor port of entry"},
    "source": "https://www.roadsbridges.com/bridges/news/55393734/gordie-howe-international-bridge-opens-to-traffic-today",
@@ -275,6 +291,7 @@
    "radius_m": 200,
    "canada_side": [42.3182, -83.03767],
    "us_side": [42.32699, -83.04058],
+   "free_roads": ["I-75", "I-375"],
    "into_canada": {"cad": null, "usd": 9.0, "text": "US$9.00, Detroit to Windsor"},
    "into_us": {"cad": 8.25, "usd": null, "text": "C$8.25, Windsor to Detroit"},
    "source": "https://www.dwtunnel.com/toll-rates/",
@@ -288,6 +305,7 @@
    "radius_m": 350,
    "canada_side": [42.99666, -82.41845],
    "us_side": [42.99902, -82.43011],
+   "free_roads": ["I-69", "I-94"],
    "into_canada": {"cad": null, "usd": 5.0, "text": "US$5.00 into Canada (Michigan DOT)"},
    "into_us": {"cad": 7.0, "usd": null, "text": "C$7.00 card (C$4.50 ConneXion) into the US"},
    "source": "https://bluewaterbridge.ca/toll-rates/",
@@ -301,6 +319,7 @@
    "radius_m": 300,
    "canada_side": [44.3518, -75.98283],
    "us_side": [44.34302, -75.98137],
+   "free_roads": ["I-81"],
    "into_canada": {"cad": 5.5, "usd": 4.0, "text": "US$4.00 or C$5.50 per crossing"},
    "into_us": {"cad": 5.5, "usd": 4.0, "text": "US$4.00 or C$5.50 per crossing"},
    "source": "https://www.tibridge.com/crossing-the-bridge/toll-rates/",

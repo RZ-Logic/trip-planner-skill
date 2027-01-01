@@ -223,6 +223,24 @@ def bridges_on(poly, side_m=SIDE_M):
     return out
 
 
+def unpriced_on(poly, side_m=SIDE_M):
+    """The unpriced_tolls of tolls.json that the route pays: it passes a gate's two ends within side_m, `from` first
+    (the direction that is charged)."""
+    if not poly or len(poly) < 2:
+        return []
+    out, cum, box = [], None, dc.bbox_of(poly, 1000)
+    for t in data().get("unpriced_tolls") or []:
+        for g in t["gates"]:
+            if not th.in_bbox(g["from"][0], g["from"][1], box):
+                continue
+            cum = cum or dc.cum_dist(poly)
+            (a, off_a, _), (b, off_b, _) = (dc.project(poly, cum, *g[k]) for k in ("from", "to"))
+            if off_a <= side_m and off_b <= side_m and a < b:
+                out.append(t)
+                break
+    return out
+
+
 def flip_bridges(bridges, total_m):
     """The same crossings driven the other way (return trip), priced for the new direction."""
     by_name = dict((b["name"], b) for b in data()["bridges"])

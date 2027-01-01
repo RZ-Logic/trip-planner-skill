@@ -562,7 +562,7 @@ class Engines(unittest.TestCase):
         f = routes[0]
         self.check_route_keys(f)
         self.assertEqual(f["engine"], "tomtom")
-        self.assertEqual(f["traffic"], "live")
+        self.assertEqual(f["traffic"], "typical")   # the trip is four days ahead
         self.assertEqual(f["base_s"], 4380)
         self.assertEqual(f["typical_s"], 4380)
         self.assertGreater(f["plan_s"], 4380 * 1.1)
@@ -571,7 +571,7 @@ class Engines(unittest.TestCase):
         self.assertEqual(f["etr"][0]["toll_transponder"], 50.62)
         self.assertEqual(f["delays"][0]["delay_s"], 420)
         self.assertIn("traffic jam", f["delays"][0]["text"])
-        self.assertIn("TomTom live traffic", f["factor_note"])
+        self.assertIn("TomTom typical traffic for the time of the trip, not live", f["factor_note"])
         self.assertGreater(f["hwy_share"], 0.8)
         self.assertTrue(any("no traffic" in n for n in f["notes"]))
         for u, k in zip(fake.urls, fake.keys):

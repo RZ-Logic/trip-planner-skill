@@ -1,4 +1,4 @@
-"""Driving routes for the driving planner: TomTom (keyed, live traffic), Valhalla and OSRM (keyless,
+"""Driving routes for the driving planner: TomTom (keyed, live or typical traffic), Valhalla and OSRM (keyless,
 free-flow), a time-of-day traffic model for the keyless engines, 407 ETR detection and pricing, border
 bridges, and retiming for a new departure or the return drive.
 
@@ -144,6 +144,23 @@ def _free_piece(pts, name, east):
     return sum(1 for p in pts if p[1] >= east) > 0.5 * len(pts)
 
 
+# Ontario's 400-series highways and the QEW have no toll of their own (the 407 ETR is its own case)
+ONTARIO_FREE = re.compile(r"^(?:Hwy 4\d\d|QEW)$")
+
+
+def _road_ids(names):
+    """Short names of every road a piece is on: 'Hwy 402', 'QEW', 'I-69' (also for 'I 69 West')."""
+    out = set()
+    for n in names or []:
+        m = re.match(r"^(?:I|Interstate)[ -]?(\d+)\b", (n or "").strip())
+        out.add("I-%s" % m.group(1) if m else road_name([n]))
+    return out - {""}
+
+
+def _ontario_free(names):
+    return any(ONTARIO_FREE.match(x) for x in _road_ids(names))
+
+
 def _roads_summary(road_m, total_m):
     items = [(m, first, name) for name, (m, first) in road_m.items() if name]
     items.sort(key=lambda x: -x[0])
@@ -168,7 +185,7 @@ class _Builder(object):
         self.elapsed = 0.0
         self.total_m = 0.0
         self.free_407_east = False
-        self.other_tolls = []   # toll pieces off the 407 (point lists): a listed crossing, or a toll not priced here
+        self.other_tolls = []   # toll pieces off the 407, (points, road names): a listed crossing, or not priced here
         self._open = None   # 407 stretch being built
 
     def add(self, pts, s, m, name="", etr=False, hwy=None):
@@ -249,14 +266,19 @@ def _valhalla_trip(trip):
         mans = leg.get("maneuvers") or []
         is_etr = [bool(mn.get("toll")) and any("407" in n for n in (mn.get("street_names") or [])) for mn in mans]
         ramp = [bool(mn.get("toll")) and not mn.get("street_names") for mn in mans]
+        on_407 = [_on_stretch(is_etr, ramp, i) for i in range(len(mans))]
         for i, mn in enumerate(mans):
             pts = shape[mn.get("begin_shape_index", 0):mn.get("end_shape_index", 0) + 1]
             s = float(mn.get("time") or 0.0)
             m = float(mn.get("length") or 0.0) * 1000.0
-            on = _on_stretch(is_etr, ramp, i)
-            name = road_name(mn.get("street_names") or [])
-            if mn.get("toll") and not on and not _free_piece(pts, name, b.east):
-                b.other_tolls.append(pts)
+            on = on_407[i]
+            names = mn.get("street_names") or []
+            name = road_name(names)
+            # Valhalla marks a whole piece as tolled when one edge of it is: the 400 or the QEW joined from the 407
+            # carries the flag of the 407's own ramp, which the 407 price already has
+            ramp_only = any(on_407[max(0, i - 1):i + 2]) and _ontario_free(names)
+            if mn.get("toll") and not on and not ramp_only and not _free_piece(pts, name, b.east):
+                b.other_tolls.append((pts, names))
             b.piece(pts, s, m, name, on, hwy=bool(mn.get("highway")) or None)
         b.close_stretch()
     summ = trip.get("summary") or {}
@@ -636,7 +658,7 @@ def _tomtom_route(rt):
         best = max([x for x in ov if x[0] > 0] or [(0, "")])
         return best[1]
     b = _Builder("tomtom")
-    b.other_tolls = [pts[a:z + 1] for a, z in tolls_ix
+    b.other_tolls = [(pts[a:z + 1], [toll_name(a, z)]) for a, z in tolls_ix
                      if (a, z) not in etr_ix and not _free_piece(pts[a:z + 1], toll_name(a, z), b.east)]
     # Pieces between every section boundary, so 407 and motorway flags are exact per piece.
     cuts = sorted(set([0, max(0, len(pts) - 1)] + [i for ab in etr_ix + mway_ix for i in ab]))
@@ -738,7 +760,7 @@ def _finish(b, extra, engine, depart, opts):
     urban_s = sum(c["s"] for c in b.chunks if c["urban"])
     tt = extra.get("tomtom")
     bridges = tolls.bridges_on(poly_full) if len(poly_full) > 1 else []
-    r = {"label": "", "engine": engine, "traffic": "live" if engine == "tomtom" else "free-flow",
+    r = {"label": "", "engine": engine, "traffic": "free-flow",   # TomTom: set by retime
          "km": round(total_m / 1000.0, 1), "base_s": round(base_s, 1), "chunks": b.chunks,
          "typical_s": 0.0, "plan_s": 0.0, "depart": depart, "arrive": None, "arrive_plan": None,
          "poly": dc.thin(poly_full, MAX_POLY), "hwy_share": round(hwy_m / total_m, 3) if total_m else 0.0,
@@ -747,7 +769,9 @@ def _finish(b, extra, engine, depart, opts):
          "toll_407_transponder": 0.0, "toll_407_camera": 0.0,
          "bridges": bridges, "toll_other_cad": 0.0, "has_tolls": False, "toll_unpriced": False,
          "delays": extra.get("delays") or [], "notes": [], "factor_note": "", "_engine_toll": extra.get("engine_toll"),
-         "_toll_other": any(p and not _near_407(p) and not _bridge_piece(p, bridges) for p in b.other_tolls),
+         "_toll_other": any(p and not _near_407(p) and not _bridge_piece(p, bridges, names) and not tolls.unpriced_on(p)
+                            for p, names in b.other_tolls),
+         "_toll_known": tolls.unpriced_on(poly_full),
          "_queried_depart": depart,
          "_return": False, "_live_now": bool(extra.get("live_now"))}
     if tt:
@@ -769,9 +793,11 @@ UNPRICED_NOTE = ("unpriced toll: the routing engine reports tolls on this route 
 BRIDGE_PLAZA_M = 3000.0   # a short toll piece within this of a listed crossing is that crossing's plaza or approach
 
 
-def _bridge_piece(pts, bridges):
+def _bridge_piece(pts, bridges, names=()):
     """True when a toll piece is a listed crossing on this route: the bridge point lies within its radius_m of
-    the piece, or the piece is short and lies wholly within BRIDGE_PLAZA_M of it (the plaza)."""
+    the piece, or the piece is short and lies wholly within BRIDGE_PLAZA_M of it (the plaza), or the piece leads to
+    or from that plaza on a road with no toll of its own (an Ontario 400-series highway, the crossing's free_roads:
+    the 402 and I-69 at the Blue Water Bridge), so the flag is the plaza's."""
     by_name = dict((br["name"], br) for br in tolls.data()["bridges"])
     cum = dc.cum_dist(pts) if len(pts) >= 2 else [0.0]
     for b in bridges or []:
@@ -782,6 +808,9 @@ def _bridge_piece(pts, bridges):
             return True
         if cum[-1] <= BRIDGE_PLAZA_M and all(th.haversine_m(p[0], p[1], br["lat"], br["lon"]) <= BRIDGE_PLAZA_M
                                              for p in pts):
+            return True
+        if (_ontario_free(names) or _road_ids(names) & set(br.get("free_roads") or [])) and any(
+                th.haversine_m(p[0], p[1], br["lat"], br["lon"]) <= BRIDGE_PLAZA_M for p in (pts[0], pts[-1])):
             return True
     return False
 
@@ -799,8 +828,12 @@ def _bridge_totals(r):
     priced = bool(r["etr"]) or any((b.get("cad") or 0) > 0 or b.get("cad") is None for b in r["bridges"])
     # a toll the engine reports off the 407 and away from every listed crossing (a US toll road, a crossing
     # missing from tolls.json): has_tolls, so the toll-free route is kept, but its price is not known here
-    r["toll_unpriced"] = bool(r.get("_toll_other"))
-    if r["toll_unpriced"]:
+    known = r.get("_toll_known") or []   # a toll tolls.json places on the map, whether or not the engine flags it
+    r["toll_unpriced"] = bool(r.get("_toll_other") or known)
+    for t in known:
+        r["notes"].append("unpriced toll: this route pays %s, which is not priced here; check %s" % (t["name"],
+                                                                                                     t["check"]))
+    if r.get("_toll_other"):
         r["notes"].append(UNPRICED_NOTE)
     r["has_tolls"] = priced or r["toll_unpriced"]
 
@@ -1039,6 +1072,8 @@ def retime(route, depart, opts):
     # a live TomTom time (departAt=now, still timed for that departure) already has the weather in it
     live = bool(tomtom and route.get("_live_now") and not route.get("_return") and q is not None
                 and abs((depart - q).total_seconds()) <= 600)
+    if tomtom:   # a time for another hour is what TomTom expects then, not what is on the road now
+        route["traffic"] = "live" if live else "typical"
     wt = 1.0 if live else w
     getaway = None if tomtom else _getaway_dir(route)
     clock = _clock(depart, opts)
@@ -1128,7 +1163,7 @@ def _factor_note(route, stats, areas, w, depart, live=False):
 
     wtxt = "; x%s %s" % (_fmt_x(w), _weather_name(w)) if abs(w - 1.0) > 1e-6 else ""
     if route["engine"] == "tomtom":
-        txt = "TomTom live traffic"
+        txt = "TomTom live traffic" if live else "TomTom typical traffic for the time of the trip, not live"
         q = route.get("_queried_depart")
         if live and wtxt:
             wtxt = "; no x%s for %s: live traffic already reflects the weather" % (_fmt_x(w), _weather_name(w))
@@ -1183,6 +1218,7 @@ def reverse_for_return(route, depart, opts):
     r["etr"] = segs
     total_m = route["km"] * 1000.0 if route.get("km") else (dc.cum_dist(route["poly"])[-1] if len(route["poly"]) > 1 else 0.0)
     r["bridges"] = tolls.flip_bridges(route["bridges"], total_m)   # same crossings, the other way
+    r["_toll_known"] = tolls.unpriced_on(r["poly"])
     r["delays"] = []
     r["roads"] = list(reversed(route["roads"]))
     r["notes"] = [n for n in route["notes"] if not n.startswith("TomTom: ") and not n.startswith("407 option added")]

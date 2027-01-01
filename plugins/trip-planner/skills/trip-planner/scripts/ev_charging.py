@@ -57,6 +57,22 @@ def _interp(points, x):
 
 # --------------------------------------------------------------------------- car
 
+def usable_ratio(key):
+    """Share of the rated kWh that comes out of the battery: the preset's usable kWh over its reference row's NRCan
+    range x rating (the rating counts energy at the plug, charging losses included); for a preset without a
+    reference row (the generic one) the median of the others."""
+    def own(p):
+        ref = p.get("nrcan_ref")
+        return float(p["battery_kwh"]) / (ref["range_km"] * ref["kwh_100km"] / 100.0) if ref else None
+    cars = _ev()["cars"]
+    x = own(cars[key])
+    if x:
+        return x
+    rs = sorted(y for y in (own(p) for p in cars.values()) if y)
+    mid = len(rs) // 2
+    return (rs[mid] if len(rs) % 2 else (rs[mid - 1] + rs[mid]) / 2.0) if rs else 1.0
+
+
 def car_profile(model=None, battery_kwh=None, max_dc_kw=None, kwh_per_100km=None, nacs_adapter=False):
     """Preset from ev.json with overrides. `nacs_adapter` means the car carries the adapter for the other DC
     standard: a CCS1 car can then use NACS (Tesla) plugs, a NACS car can use CCS1 plugs."""
@@ -100,7 +116,9 @@ def car_profile(model=None, battery_kwh=None, max_dc_kw=None, kwh_per_100km=None
     return {"name": name, "key": key, "battery_kwh": batt, "max_dc_kw": mx, "kwh_100km_hwy": hwy,
             "kwh_100km_city": city, "f_10_80": float(p["f_10_80"]), "connectors": conns, "tesla": bool(p["tesla"]),
             "port": p["port"], "nacs_adapter": bool(nacs_adapter), "confidence": p.get("confidence", ""),
-            "notes": p.get("notes", ""), "source": p["source"]}
+            "notes": p.get("notes", ""), "source": p["source"],
+            # a figure the driver gives is what the car shows, so it is battery energy already
+            "usable_ratio": 1.0 if kwh_per_100km else usable_ratio(key)}
 
 
 # --------------------------------------------------------------------------- model
@@ -114,8 +132,8 @@ def speed_factor(speed_kmh):
 
 
 def consumption(car, temp_c, speed_kmh=105, hwy_share=0.8):
-    """kWh/100 km for the trip: NRCan highway x speed factor on the highway share, NRCan city on the rest,
-    both x the temperature factor."""
+    """Rated kWh/100 km for the trip (energy at the plug): NRCan highway x speed factor on the highway share, NRCan
+    city on the rest, both x the temperature factor. The battery gives car["usable_ratio"] of it."""
     hs = max(0.0, min(1.0, hwy_share))
     hwy = car["kwh_100km_hwy"] * speed_factor(speed_kmh)
     return (hs * hwy + (1 - hs) * car["kwh_100km_city"]) * temp_factor(temp_c)
@@ -423,6 +441,54 @@ def norm_nlr(r):
             "status": r.get("status_code") or "E", "source": "NLR", "country": (r.get("country") or "").upper()}
 
 
+_WHO = (r"(?:guests?|clients?|customers?|patrons?|employees?|staff|dealership|members?|students?|residents?|tenants?|"
+        r"patients?|workplace|business(?! hours)|holders?|private|service cent(?:er|re)|vehicles?)")
+_LIMITED_RE = re.compile(r"\b%s\b.*\bonly\b|\bonly (?:for|to|by)\b.*\b%s\b|\b(?:must be|restricted to|limited to|"
+                         r"reserved for)\b.*\b%s\b|\bfor\s+(?:[\w ]+\s)?%s(?:\s+use)?\s*$" % ((_WHO,) * 4))
+# 'primarily for client use', 'staff have priority', 'free for guests', 'guest use only or with parking fee'
+_OPEN_RE = re.compile(r"\b(?:primarily|priority|free|public|or with)\b|\$")
+_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+_DAY_RE = re.compile(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun): ([^;]+?)\s*(?:;|$)")
+
+
+def limited_access(st):
+    """True when a station's access text keeps it for guests, customers, clients, employees and the like ('24 hours
+    daily; for guest use only'): a passing driver cannot count on it."""
+    t = (st.get("access_text") or "").lower()
+    if re.search(r"\bnon-", t):   # 'for customer use only; available for non-customer use with permission'
+        return False
+    return any(_LIMITED_RE.search(c) and not _OPEN_RE.search(c) for c in re.split(r"[;.]", t))
+
+
+def access_note(st):
+    """The listed hours or conditions of a station, short, or '' when it is open to all at any hour."""
+    t = re.sub(r"\s+", " ", (st.get("access_text") or "").replace("\u2013", "-").replace("\u2014", "-")).strip()
+    days = _DAY_RE.findall(t)
+    if days and not _DAY_RE.sub("", t).strip():   # 'Mon: 7:30am-8:00pm; Tue: ...': one part per run of equal days
+        runs = []
+        for d, h in days:
+            if runs and runs[-1][2] == h and _DAYS.index(d) == _DAYS.index(runs[-1][1]) + 1:
+                runs[-1][1] = d
+            else:
+                runs.append([d, d, h])
+        if len(runs) == 1 and runs[0][:2] == ["Mon", "Sun"]:
+            return "" if runs[0][2] in ("12:00am-11:59pm", "12:00am-12:00am") else runs[0][2] + " daily"
+        return ", ".join("%s %s" % (a if a == b else "%s-%s" % (a, b), h) for a, b, h in runs)
+    t = re.sub(r"^24 hours daily\s*(?:[;.,]\s*|$)", "", t, flags=re.I)
+    t = re.sub(r"(?:NACS partner enabled|Open to Teslas only|Open to (?:the public|all (?:EV drivers|vehicles)))\.?",
+               "", t, flags=re.I).strip(" ;.")
+    return "" if t.lower() in ("na", "n/a") else t
+
+
+def _osm_access(tags):
+    """OpenStreetMap access and opening hours as an access text (see limited_access)."""
+    a = (tags.get("access") or "").lower()
+    who = {"customers": "for customers only", "private": "for private use only", "no": "for private use only",
+           "employees": "for employees only", "residents": "for residents only", "permit": "for permit holders only"}
+    hours = tags.get("opening_hours") or ""
+    return "; ".join(x for x in (who.get(a), "" if hours == "24/7" else hours.replace(";", ",")) if x)
+
+
 def _osm_kw(v):
     m = re.search(r"(\d+(?:\.\d+)?)\s*kw", (v or "").lower())
     return float(m.group(1)) if m else None
@@ -457,7 +523,8 @@ def norm_osm(e):
     if tags.get("addr:city"):
         addr = (addr + ", " if addr else "") + tags["addr:city"]
     return {"id": "osm:%s/%s" % (e.get("type"), e.get("id")), "name": name, "network_code": net, "lat": float(lat),
-            "lon": float(lon), "address": addr, "units": units, "pricing": tags.get("charge", ""), "access_text": "",
+            "lon": float(lon), "address": addr, "units": units, "pricing": tags.get("charge", ""),
+            "access_text": _osm_access(tags),
             "dc_num": sum(p for c, (k, p) in units.items() if c in DC_CODES), "l2_num": units.get("J1772", (0, 0))[1],
             "status": "E", "source": "OSM", "assumed": assumed}
 
@@ -554,8 +621,9 @@ def stations_near(lat, lon, warnings, opts=None):
             s = {"id": "osm:%s" % e.get("id"),
                  "name": th.osm_name_cut(tags.get("name") or tags.get("operator") or "charging station"),
                  "network_code": tags.get("operator") or tags.get("network") or "", "lat": float(la), "lon": float(lo),
-                 "address": "", "units": {"J1772": (None, n)}, "pricing": tags.get("charge", ""), "access_text": "",
-                 "dc_num": 0, "l2_num": n, "status": "E", "source": "OSM", "assumed": True}
+                 "address": "", "units": {"J1772": (None, n)}, "pricing": tags.get("charge", ""),
+                 "access_text": _osm_access(tags), "dc_num": 0, "l2_num": n, "status": "E", "source": "OSM",
+                 "assumed": True}
         out.append(s)
     return out
 
@@ -574,8 +642,11 @@ def tesla_site_ok(st, car):
 
 
 def compatible(st, car, dc_only=True):
-    """(max_kw or None, ports, [connector codes], note) for the plugs this car can use, or None."""
+    """(max_kw or None, ports, [connector codes], note) for the plugs this car can use, or None (also for a station
+    kept for guests, customers or employees)."""
     note = ""
+    if limited_access(st):
+        return None
     if is_tesla_site(st):
         ok, note = tesla_site_ok(st, car)
         if not ok:
@@ -644,18 +715,20 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
     home_rate = opts.get("home_rate")
     home_rate = ev["home_rate"]["cad_per_kwh"] if home_rate is None else home_rate
     usable = car["battery_kwh"]
-    cons = consumption(car, temp_c, speed, hwy_share)
-    per_km = cons / 100.0 / usable
+    cons = consumption(car, temp_c, speed, hwy_share)   # as rated, at the plug
+    ratio = car.get("usable_ratio") or 1.0
+    per_km = cons * ratio / 100.0 / usable
     dest = opts.get("dest") or (poly[-1] if poly else None)
-    notes.append("Energy about %.1f kWh/100 km: %s, %.0f%% highway at %.0f km/h, %s C%s (x%.2f for temperature)"
-                 % (cons, car["name"], hwy_share * 100, speed, _deg(temp_c), temp_note, temp_factor(temp_c)))
+    notes.append("Energy about %.1f kWh/100 km%s: %s, %.0f%% highway at %.0f km/h, %s C%s (x%.2f for temperature)"
+                 % (cons, " at the plug, %.1f from the battery" % (cons * ratio) if ratio != 1.0 else "", car["name"],
+                    hwy_share * 100, speed, _deg(temp_c), temp_note, temp_factor(temp_c)))
 
     direct_soc = soc_start - route_km * per_km
     return_trip = bool(opts.get("return_trip")) and not inner
     need_return = route_km * per_km + reserve if return_trip else None
     stops, infeasible, source, cands = [], False, "no charger search needed", []
     est_nets = []   # ev.json network entries used for estimated prices, in stop order
-    pos, soc, detour_kwh = 0.0, soc_start, 0.0
+    pos, soc, detour_kwh, low_note = 0.0, soc_start, 0.0, ""
     lw = []   # the stop loop's warnings, kept back until the retry above the charge limit is decided
 
     def remedy():   # after a stop, more charge at departure does not help
@@ -689,20 +762,23 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
             if soc - (route_km - pos) * per_km >= reserve - 1e-9:
                 break
             pick = _pick(cands, pos, soc, per_km, reserve, cap, route_km, m)
-            if pick is None and not stops and soc_start < reserve - 1e-9:
-                # already below the reserve: the nearest charger the car can still reach is the right answer
+            if pick is None and not stops and soc_start <= reserve + (0.0 if inner else m["low_start_margin"]) + 1e-9:
+                # below the reserve or near it: the nearest charger the car can still reach is the right answer
                 pick = _pick_low(cands, pos, soc, per_km, reserve, soc_start)
                 if pick is not None:
-                    notes.append("You start below the %.0f%% reserve: charge at the first stop (km %.0f)"
-                                 % (reserve * 100, pick["km"]))
+                    low_note = _low_start_note(pick, soc, per_km, reserve, soc_start)
+                    notes.append(low_note)
             if pick is None:
                 infeasible = True
                 gap_from = pos
                 nxt = [c for c in cands if c["km"] > pos + 1]
+                there = _arrival(nxt[0], pos, soc, per_km) if nxt else 0.0
                 lw.append("No reachable compatible fast charger after km %.0f (range about %.0f km at %.0f%% with "
-                          "%.0f%% reserve)%s; %s" % (gap_from, max(0.0, (soc - reserve) / per_km), soc * 100,
-                                                     reserve * 100, ", next one at km %.0f" % nxt[0]["km"] if nxt
-                                                     else "", remedy()))
+                          "%.0f%% reserve)%s%s; %s"
+                          % (gap_from, max(0.0, (soc - reserve) / per_km), soc * 100, reserve * 100,
+                             ", next one at km %.0f" % nxt[0]["km"] if nxt else "",
+                             ", where you would arrive with about %.0f%%" % (there * 100) if there >= 0.01 else "",
+                             remedy()))
                 break
             c = pick
             half = c["detour_km"] / 2.0
@@ -739,7 +815,8 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
                           "detour_min": int(round(c["detour_min"])), "max_kw": c["max_kw"], "ports": c["ports"],
                           "connectors": c["codes"], "arrive_soc": round(arr, 3), "depart_soc": round(target, 3),
                           "charge_min": round(cmin, 1), "kwh": round(kwh, 1), "cost": cost, "price_text": ptext,
-                          "price_source": psrc, "source": c["st"]["source"], "note": c["note"]})
+                          "price_source": psrc, "source": c["st"]["source"], "note": c["note"],
+                          "access": access_note(c["st"])})
             detour_kwh += c["detour_km"] * cons / 100.0
             soc = target - half * per_km
             pos = c["km"]
@@ -771,7 +848,7 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
     public_kwh = sum(s["kwh"] for s in stops)
     public_cost = round(sum(s["cost"] or 0.0 for s in stops), 2)
     extra_s = sum((s["charge_min"] + s["detour_min"]) * 60.0 for s in stops)
-    home_kwh = max(0.0, kwh_used - public_kwh)
+    home_kwh = max(0.0, kwh_used - public_kwh / ratio)   # at the plug, which is what the home rate bills
     for s in stops:
         if s["note"]:
             notes.append("%s: %s" % (s["name"], s["note"]))
@@ -793,7 +870,8 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
 
     low = arrive_soc < m["low_arrival_soc"] - 0.005
     dest_needed = (low or infeasible) and not inner
-    dest_list, need_back, rplan = [], None, None
+    dest_list, need_back, rplan, topup, topup_at = [], None, None, None, 0
+    no_dest = "no public charger is listed within %d mi of the destination" % DEST_MILES
     if need_return is not None and need_return <= max_soc + 1e-9:
         if arrive_soc >= need_return:
             notes.append("Return trip: you arrive with %.0f%% and the drive back needs about %.0f%%, so no charging is "
@@ -801,9 +879,7 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
         else:
             add = need_return - max(0.0, arrive_soc)
             dest_needed = True
-            notes.append("Return trip: you arrive with %.0f%% but the drive back needs about %.0f%%: add %.0f%% "
-                         "(%.0f kWh) at the destination, {CH%.2f}, or stop at a fast charger on the way back"
-                         % (max(0.0, arrive_soc) * 100, need_return * 100, add * 100, add * usable, add * usable))
+            topup, topup_at = (need_return, add), len(notes)   # its note needs the chargers at the destination
     elif need_return is not None:
         rplan, txt, need_back, charge_dest, rwarn = _return_plan(
             poly, route_km, car, arrive_soc, temp_c, m, per_km, reserve, max_soc, usable,
@@ -819,21 +895,36 @@ def plan_charging(poly, route_km, depart, car, soc_start, temp_c, warnings, opts
         if low and not infeasible:
             notes.append("Low arrival charge (%.0f%%): chargers near the destination are listed" % (max(0.0, arrive_soc) * 100))
         if dest_list is None:
-            dest_list = []
+            dest_list, no_dest = [], "the charger list near the destination was unavailable"
             notes.append("The charger list near the destination was unavailable; check PlugShare or the car's planner")
             if source == "no charger search needed":
                 source = "charger lookup failed (NLR limit or Overpass busy)"
         elif not dest_list:
             notes.append("No public charger found within %d mi of the destination" % DEST_MILES)
     dest_list = _show_best_dc(dest_list)
-    notes = [re.sub(r"\{CH([\d.]+)\}", lambda mm: _dest_time_text(float(mm.group(1)), dest_list, car, temp_c, m), n)
-             for n in notes]
+    if topup:
+        need, add = topup
+        how = _dest_time_text(add * usable, dest_list, car, temp_c, m)
+        head = "Return trip: you arrive with %.0f%% but the drive back needs about %.0f%%" % (
+            max(0.0, arrive_soc) * 100, need * 100)
+        notes.insert(topup_at, "%s: add %.0f%% (%.0f kWh) at the destination, %s, or stop at a fast charger on the way "
+                     "back" % (head, add * 100, add * usable, how) if how else
+                     "%s, and %s: stop at a fast charger on the way back, or add %.0f%% (%.0f kWh) at a plug where you "
+                     "stay" % (head, no_dest, add * 100, add * usable))
+    notes = [re.sub(r"\{CH([\d.]+)\}", lambda mm: _dest_time_text(float(mm.group(1)), dest_list, car, temp_c, m)
+                    or no_dest + ", so check PlugShare or ask where you stay", n) for n in notes]
+    notes = [n.replace("{AT}", "charge at the destination" if dest_list else
+                       no_dest + ", so leave home with more charge or find a plug where you stay,") for n in notes]
 
     out = {"needed": bool(stops) or infeasible, "feasible": not infeasible, "arrive_soc": round(arrive_soc, 3),
            "stops": stops, "extra_s": round(extra_s), "public_cost": public_cost, "kwh_used": round(kwh_used, 1),
            "kwh_100km": round(cons, 1), "home_energy_cost": round(home_kwh * home_rate, 2),
            "notes": notes, "dest_chargers": dest_list, "source": source, "temp_c": temp_c, "reserve": reserve,
            "soc_start": soc_start, "car": car["name"], "estimated": bool(data_failed and stops)}
+    if topup and (stations is None or data_failed):
+        out["back_unsearched"] = True   # the note names a charger on the way back that nobody has looked up yet
+    if low_note:
+        out["low_start_note"] = low_note   # kept apart like stretch_note: a drive back's notes are not printed
     if stations is not None and not data_failed:
         out["_stations"], out["_stations_source"] = stations, source   # for reuse on another route; not printed
     if need_return is not None:
@@ -890,13 +981,14 @@ def _return_plan(poly, route_km, car, arrive_soc, temp_c, m, per_km, reserve, ma
                "kwh_used": rp["kwh_used"], "home_energy_cost": rp["home_energy_cost"],
                "charge_at_destination": charge_dest, "estimated": rp["estimated"], "arrive_soc": rp["arrive_soc"]}
     stretch = rp.get("stretch_note")
-    if stretch:
-        summary["stretch_note"] = stretch
+    for k in ("stretch_note", "low_start_note"):
+        if rp.get(k):
+            summary[k] = rp[k]
     n = len(rp["stops"])
     est = " (estimate, charger lists unavailable)" if rp["estimated"] else ""
     head = "Return trip: the %.0f km drive back needs more than one charge" % route_km
     if not rp["feasible"]:
-        txt = ("%s, and no fast charger plan was found for it even from %.0f%%%s; charge at the destination and plan "
+        txt = ("%s, and no fast charger plan was found for it even from %.0f%%%s; {AT} and plan "
                "the way back in the car's planner or PlugShare" % (head, max_soc * 100,
                                                                      ": stops so far %s" % _stop_list(rp["stops"]) if n else ""))
         return summary, txt, None, True, ["Return trip: " + w for w in rw]
@@ -943,15 +1035,19 @@ def _show_best_dc(dest_list):
 
 
 def _dest_time_text(kwh, dest_list, car, temp_c, m):
-    """'about 3.8 h on a 7 kW Level 2 or 31 min on the 100 kW DC at X' for `kwh` added at the destination."""
+    """'about 3.8 h on a 7 kW Level 2 or 31 min on the 100 kW DC at X' for `kwh` (battery energy) added at the
+    destination: only the levels listed there, '' when none is."""
     l2 = [x for x in dest_list or [] if x["level"] != "DC fast"]
-    l2kw = min((l2[0]["max_kw"] if l2 else None) or m["level2_kw"], m["level2_max_kw"])
-    txt = "about %.1f h on a %s kW Level 2" % (kwh / (l2kw * m["level2_efficiency"]), ("%.1f" % l2kw).rstrip("0").rstrip("."))
+    txt = []
+    if l2:
+        kw = min(l2[0]["max_kw"] or m["level2_kw"], m["level2_max_kw"])
+        txt.append("%.1f h on a %s kW Level 2" % (kwh / (kw * m["level2_efficiency"]),
+                                                  ("%.1f" % kw).rstrip("0").rstrip(".")))
     best = _best_dc(dest_list)
     if best:
         kw = best["max_kw"] or m["assumed_kw_when_missing"]
-        txt += " or %d min on the %.0f kW DC at %s" % (round(charge_minutes(car, kwh, kw, temp_c)), kw, best["name"])
-    return txt
+        txt.append("%d min on the %.0f kW DC at %s" % (round(charge_minutes(car, kwh, kw, temp_c)), kw, best["name"]))
+    return "about " + " or ".join(txt) if txt else ""
 
 
 def _estimate_stops(car, route_km, soc_start, per_km, reserve, max_soc, temp_c, m):
@@ -1106,11 +1202,29 @@ def _useful(cands, pos, soc, per_km, reserve, max_soc, m, min_add=MIN_ADD):
             if soc - (c["km"] - pos + c["detour_km"] / 2.0) * per_km < max_soc - min_add]
 
 
+def _arrival(c, pos, soc, per_km):
+    """State of charge on reaching `c` from `pos` with `soc`."""
+    return soc - (c["km"] - pos + c["detour_km"] / 2.0) * per_km
+
+
+def _low_start_note(c, soc, per_km, reserve, soc_start):
+    """What to tell a driver whose first stop is reached with less than the plan's usual reserve."""
+    arr = _arrival(c, 0.0, soc, per_km)
+    if soc_start < reserve - 1e-9:
+        return ("You start below the %.0f%% reserve: charge at the first stop (km %.0f), you reach it at %.0f%%"
+                % (reserve * 100, c["km"], arr * 100))
+    if arr < reserve - 1e-9:
+        return ("Charge at the first stop (km %.0f): you reach it at %.0f%%, below the %.0f%% reserve"
+                % (c["km"], arr * 100, reserve * 100))
+    return ("Charge at the first stop (km %.0f): you reach it at %.0f%% and it has only one port, so check that it "
+            "is free before you leave" % (c["km"], arr * 100))
+
+
 def _pick_low(cands, pos, soc, per_km, reserve, soc_start):
-    """First stop when the car starts below the reserve: the nearest good charger it reaches with at least
+    """First stop when the car starts below the reserve or near it: the nearest good charger it reaches with at least
     max(5%, start - 10 points), else the nearest charger it reaches with 5%."""
     def arr(c):
-        return soc - (c["km"] - pos + c["detour_km"] / 2.0) * per_km
+        return _arrival(c, pos, soc, per_km)
     low_res = max(0.05, min(reserve, soc_start - 0.10))
     ahead = [c for c in cands if c["km"] > pos + 1]
     good = [c for c in ahead if c["good"] and c["detour_min"] <= 10 and arr(c) >= low_res - 1e-9]
@@ -1231,7 +1345,7 @@ def _dest_chargers(dest, car, warnings, opts):
             continue
         out.append({"name": st["name"], "network": _display_network(st, car), "lat": st["lat"], "lon": st["lon"],
                     "km": round(km, 1), "max_kw": kw, "ports": ports, "price_text": ptxt,
-                    "level": "DC fast" if is_dc else "Level 2", "connectors": codes})
+                    "level": "DC fast" if is_dc else "Level 2", "connectors": codes, "access": access_note(st)})
     out.sort(key=lambda x: x["km"])
     sites = []
     for x in out:   # one row per site: NLR lists each post of a garage as its own station
@@ -1240,6 +1354,9 @@ def _dest_chargers(dest, car, warnings, opts):
             if y["level"] == x["level"] and y["network"] == x["network"] \
                     and th.haversine_m(x["lat"], x["lon"], y["lat"], y["lon"]) < 120:
                 ports = y["ports"] + x["ports"]
+                if x["access"] != y["access"]:   # some posts of the site have limits: say so, name none as open
+                    some = (x["access"] or y["access"]).replace("part of it: ", "")
+                    x["access"] = y["access"] = "part of it: " + some
                 if (x["max_kw"] or 0) > (y["max_kw"] or 0):   # the row names the post whose power it shows
                     y.update(x)
                 y["ports"] = ports

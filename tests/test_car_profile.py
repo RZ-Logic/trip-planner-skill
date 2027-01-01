@@ -397,9 +397,11 @@ class EvTests(CarCase):
     def test_ev_unmatched_uses_generic_with_warning(self):
         res, text = self.run_plan("--car", "2023 Polestar 2", ev=True)
         car = self.evc.seen[0]
-        self.assertEqual((car["key"], car["battery_kwh"], car["kwh_100km_hwy"]), ("generic", 70.0, 23.1))
-        self.assertTrue(any("no EV preset matches 2023 Polestar 2" in w and "--battery-kwh" in w
+        # its own battery, from the NRCan range (435 km) and rating (21.5 kWh/100 km), not the generic 70 kWh
+        self.assertEqual((car["key"], car["battery_kwh"], car["kwh_100km_hwy"]), ("generic", 81.4, 23.1))
+        self.assertTrue(any("no EV preset matches 2023 Polestar 2" in w and "--max-dc-kw" in w
                             for w in res["warnings"]))
+        self.assertTrue(any("2023 Polestar 2" in w and "--battery-kwh" in w for w in res["warnings"]))
         res, _ = self.run_plan("--car", "2023 Polestar 2", "--battery-kwh", "75", "--max-dc-kw", "155", ev=True)
         self.assertEqual(self.evc.seen[-1]["battery_kwh"], 75.0)
         self.assertFalse(any("no EV preset" in w for w in res["warnings"]))

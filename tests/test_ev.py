@@ -230,14 +230,17 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(c["data"]["route"].startswith("LINESTRING(-80.000 44.000,"))   # 3 decimals: no exact start
 
     def test_tesla_rules(self):
-        st = self.corridor()[:3] + [rec(6, "Partner 300", 300, {"TESLA": (250.0, 8)}, network="Tesla",
+        # a 489 km trip: 420 km at the car's own rated range (513 km), which a full battery drives at the rating
+        st = [rec(1, "Good 150", 175, {"J1772COMBO": (150.0, 4)}), rec(2, "Slow 160", 186, {"J1772COMBO": (50.0, 1)}),
+              rec(3, "Chademo 200", 233, {"CHADEMO": (50.0, 2)})]
+        st += [rec(6, "Partner 300", 349, {"TESLA": (250.0, 8)}, network="Tesla",
                                         access="24 hours daily. NACS partner enabled.")]
-        r, _ = plan(420, ev.car_profile("equinox"), 0.8, 10, FakeNet(route=st))
-        # the partner site needs an adapter; the 260 km after Good 150 is bridged by charging above 80% there
+        r, _ = plan(489, ev.car_profile("equinox"), 0.8, 10, FakeNet(route=st))
+        # the partner site needs an adapter; the 303 km after Slow 160 is bridged by charging above 80% there
         self.assertNotIn("Partner 300", [s["name"] for s in r["stops"]])
         self.assertGreater(r["stops"][0]["depart_soc"], 0.8)
         self.assertTrue(any("charge limit" in n for n in r["notes"]))
-        r, _ = plan(420, ev.car_profile("equinox", nacs_adapter=True), 0.8, 10, FakeNet(route=st))
+        r, _ = plan(489, ev.car_profile("equinox", nacs_adapter=True), 0.8, 10, FakeNet(route=st))
         self.assertTrue(r["feasible"])
         self.assertEqual(r["stops"][-1]["name"], "Partner 300")
         self.assertEqual(r["stops"][-1]["network"], "Tesla Supercharger")
@@ -264,11 +267,11 @@ class PlanTest(unittest.TestCase):
 
     def test_return_trip_destination_chargers(self):
         car = ev.car_profile("ioniq5")
-        dest = at_km(100)
+        dest = at_km(116)
         near = [l2rec(10, "Motel L2", dest[0] + 0.001, dest[1]), l2rec(11, "Motel L2 post 2", dest[0] + 0.0012, dest[1]),
-                rec(12, "Town DC", 101, {"J1772COMBO": (100.0, 2)}, network="JULE", pricing="$0.48 per kWh")]
+                rec(12, "Town DC", 117, {"J1772COMBO": (100.0, 2)}, network="JULE", pricing="$0.48 per kWh")]
         net = FakeNet(near=near)
-        r, w = plan(100, car, 0.6, 10, net, return_trip=True, dest=dest)
+        r, w = plan(116, car, 0.6, 10, net, return_trip=True, dest=dest)   # 116 km of the 463 km rated
         self.assertFalse(r["needed"])
         self.assertLess(r["arrive_soc"], r["return_soc_needed"])
         self.assertEqual([x["name"] for x in r["dest_chargers"]], ["Motel L2", "Town DC"])
@@ -289,7 +292,7 @@ class PlanTest(unittest.TestCase):
         self.assertIn("nearest.json", net.calls[0]["url"])
         # enough charge: no destination call
         net = FakeNet(near=near)
-        r, _ = plan(100, car, 0.95, 15, net, return_trip=True, dest=dest)
+        r, _ = plan(116, car, 0.95, 15, net, return_trip=True, dest=dest)
         self.assertGreaterEqual(r["arrive_soc"], r["return_soc_needed"])
         self.assertEqual(net.calls, [])
 
@@ -583,7 +586,7 @@ class EdgePlanTest(unittest.TestCase):
 
     def test_skip_short_stop_hint(self):
         """EV-11: the hint shows when the previous stop left at 77%, not only at exactly 80%."""
-        r, _ = plan_st([nst(200), nst(390)], 420, ev.car_profile("generic"), 0.8)
+        r, _ = plan_st([nst(230), nst(449)], 484, ev.car_profile("generic"), 0.8)
         self.assertEqual(len(r["stops"]), 2)
         self.assertLess(r["stops"][0]["depart_soc"], 0.795)
         self.assertLess(r["stops"][-1]["kwh"], 12)

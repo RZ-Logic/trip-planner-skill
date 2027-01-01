@@ -119,9 +119,9 @@ def dc_at(sid, name, km, kw, ports, off_deg=0.001):
 class StopThatAddsNothing(unittest.TestCase):   # item 2 (review items 15 and 16)
     def test_charger_reached_near_max_soc_is_not_the_pick(self):
         car = ev.car_profile("ioniq5")
-        recs = [dc_at(1, "Early 150", 20, 150.0, 4), dc_at(2, "Mid 50", 200, 50.0, 2)]
+        recs = [dc_at(1, "Early 150", 20, 150.0, 4), dc_at(2, "Mid 50", 233, 50.0, 2)]
         for soc in (0.85, 0.90, 1.00):
-            r, w = run(350, recs, car, soc)
+            r, w = run(407, recs, car, soc)   # beyond one charge at the car's rated 463 km
             self.assertTrue(r["feasible"], (soc, w))
             self.assertEqual([s["name"] for s in r["stops"]], ["Mid 50"], soc)
             self.assertFalse([x for x in w if "far enough ahead" in x])
@@ -129,21 +129,22 @@ class StopThatAddsNothing(unittest.TestCase):   # item 2 (review items 15 and 16
     def test_faster_charger_just_before_the_critical_one(self):
         car = ev.car_profile("ioniq5")
         m = ev._ev()["model"]
-        per_km = ev.consumption(car, 15.0, m["default_speed_kmh"], 0.8) / 100.0 / car["battery_kwh"]
+        # a full 80 kWh drives the rated 463 km at the rated 20.1 kWh/100 km (93.1 kWh at the plug)
+        per_km = ev.consumption(car, 15.0, m["default_speed_kmh"], 0.8) / 100.0 / (4.63 * 20.1)
         reach = (m["max_soc"] - m["reserve"]["default"]) / per_km
         for gap in (3, 6, 9):
-            recs = [dc_at(1, "Fast 250", 250 - gap, 250.0, 6), dc_at(2, "Critical 150", 250, 150.0, 4),
-                    dc_at(3, "Far 150", 250 + reach - 1.0, 150.0, 4)]
-            r, w = run(600, recs, car, 0.9)
+            recs = [dc_at(1, "Fast 250", 291 - gap, 250.0, 6), dc_at(2, "Critical 150", 291, 150.0, 4),
+                    dc_at(3, "Far 150", 291 + reach - 1.0, 150.0, 4)]
+            r, w = run(698, recs, car, 0.9)
             self.assertTrue(r["feasible"], (gap, w))
             self.assertEqual([s["name"] for s in r["stops"]], ["Critical 150", "Far 150"])
 
     def test_a_short_top_up_when_it_is_the_only_way_on(self):
-        # every charger before km 300 is reached above 77% from a full battery; the stop at km 80.8 adds less than
-        # 3 points but is the only way to reach the km 312.7 charger, so the trip is feasible
-        recs = [dc_at(1, "A", 11.8, 180.0, 6, 0.003), dc_at(2, "B", 33.6, 50.0, 6, 0.01),
-                dc_at(3, "C", 80.8, 100.0, 6, 0.0005), dc_at(4, "D", 312.7, 250.0, 6)]
-        r, w = run(350, recs, ev.car_profile("ioniq5"), 1.0)
+        # every charger before km 350 is reached above 77% from a full battery; the stop at km 94.0 adds less than
+        # 3 points but is the only way to reach the km 363.8 charger, so the trip is feasible
+        recs = [dc_at(1, "A", 13.7, 180.0, 6, 0.003), dc_at(2, "B", 39.1, 50.0, 6, 0.01),
+                dc_at(3, "C", 94.0, 100.0, 6, 0.0005), dc_at(4, "D", 363.8, 250.0, 6)]
+        r, w = run(407, recs, ev.car_profile("ioniq5"), 1.0)
         self.assertTrue(r["feasible"], w)
         self.assertEqual([s["name"] for s in r["stops"]][:2], ["C", "D"])
         self.assertGreater(r["stops"][0]["depart_soc"], r["stops"][0]["arrive_soc"])

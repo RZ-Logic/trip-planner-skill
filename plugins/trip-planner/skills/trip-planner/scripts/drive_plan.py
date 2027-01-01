@@ -720,6 +720,45 @@ def ev_battery_for(car):
     return LEAF_40[2] if key not in _ev_presets() else None
 
 
+def _nacs_port(car):
+    """The ev.json "nacs_ports" entry for the car's make and model ('Hyundai' 'IONIQ 9'), or None. Its "from" is
+    the first model year with the port."""
+    name = re.sub(r"[^a-z0-9]+", "", ("%s %s" % (car.get("model") or "", car.get("label") or "")).lower())
+    try:
+        cars = dc.load_data("ev").get("nacs_ports", {}).get("cars") or []
+    except (OSError, ValueError):
+        return None
+    for x in cars:
+        if str(car.get("make") or "").lower() == x["make"].lower() and \
+                re.sub(r"[^a-z0-9]+", "", x["model"].lower()) in name:
+            return x
+    return None
+
+
+def _year(car):
+    try:
+        return int(car.get("year"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def fix_plug(e, car, nacs_adapter=False):
+    """Give profile `e` the car's own fast-charging port where the preset's is wrong: NACS for a Tesla without a
+    preset, and for a model built with it from some model year on (the 2026 IONIQ 5). Returns "tesla", "nacs" or
+    None (the preset's port stands)."""
+    entry = _nacs_port(car)
+    if e.get("key") == "generic" and str(car.get("make") or "").lower() == "tesla":
+        what = "tesla"
+    elif entry and e.get("key") in ("generic", entry.get("preset")) and _year(car) >= entry["from"]:
+        what = "nacs"
+    else:
+        return None
+    port = dc.load_data("ev")["ports"]["NACS"]
+    e.update(port="NACS", tesla=what == "tesla",
+             connectors=set(port["connectors"]) | (set(port["with_adapter"]) if nacs_adapter else set()))
+    return what
+
+
 TRIM_GAP = 0.10   # a looked-up EV whose NRCan range x rating implies a battery this much smaller gets a scaled one
 
 
@@ -741,10 +780,9 @@ def _ref_ratio(p):
 
 
 def ev_trim_battery(car, key):
-    """Usable kWh for a looked-up EV whose NRCan range and rating imply a battery more than TRIM_GAP smaller than
-    its preset's (a Standard Range or RWD trim on a Long Range preset; an EV with no preset on the generic one):
-    its NRCan energy x the preset's own ratio (for the generic preset, the median ratio of the presets). Never
-    larger than the preset's battery. Else None."""
+    """Usable kWh of a looked-up EV from its NRCan energy (range x rating) x the preset's own ratio: for an EV with
+    no preset always (x the median ratio of the presets), else only when it is more than TRIM_GAP below the
+    preset's battery (a Standard Range or RWD trim on a Long Range preset). Else None."""
     presets = _ev_presets()
     p = presets.get(key or "generic")
     e = _nrcan_energy(car)
@@ -758,6 +796,8 @@ def ev_trim_battery(car, key):
         mid = len(rs) // 2
         ratio = rs[mid] if len(rs) % 2 else (rs[mid - 1] + rs[mid]) / 2.0
     kwh = round(e * ratio, 1)
+    if (key or "generic") == "generic":
+        return kwh
     return kwh if kwh < float(p["battery_kwh"]) * (1 - TRIM_GAP) else None
 
 
@@ -800,8 +840,36 @@ def build_ev(car, args, warnings):
         e["name"] = ("%s (NRCan rating; battery scaled from its NRCan range, charging from the %s preset)"
                      if car.get("battery_scaled") else
                      "%s (NRCan rating; battery and charging from the %s preset)") % (nr["label"], e["key"])
+        full = _nrcan_energy(car)
+        if full and not ea.get("own_battery"):   # a full battery drives the car's own official range at its rating
+            e["usable_ratio"] = e["battery_kwh"] / full
+    plug = fix_plug(e, car, ea.get("nacs_adapter"))
+    if plug:
+        car["plug"] = plug
     car["ev"] = e
     return e
+
+
+def _port_notes(e, car, ea, src, warnings):
+    """Warnings about a port that changed with the model year: the one this plan uses, and what else it may be."""
+    if car.get("plug") == "tesla" or not e:
+        return
+    entry = _nacs_port(car) or next((x for x in dc.load_data("ev").get("nacs_ports", {}).get("cars") or []
+                                     if x.get("preset") == e.get("key") and not car.get("make")), None)
+    if not entry:
+        return
+    name = "%s %s" % (entry["make"], entry["model"])
+    old = entry.get("before")
+    if car.get("plug") == "nacs":
+        if src.get("year_from") == "newest" and old:
+            warnings.append("no model year given: the plan uses the NACS (Tesla) port the %s has from %d; one from %s "
+                            "has a CCS port, so give the year with --car" % (name, entry["from"], old))
+        if not ea.get("nacs_adapter"):
+            warnings.append("the %s has a NACS (Tesla) port, so the plan leaves out CCS-only chargers; pass "
+                            "--nacs-adapter if you carry its CCS adapter" % (car.get("label") or name))
+    elif not _year(car):
+        warnings.append("the plan assumes the CCS port of a %s %s; from model year %d it has a NACS (Tesla) port: for "
+                        "one of those pass --car \"%d %s\"" % (old, name, entry["from"], entry["from"], name))
 
 
 def _shown_path(vm, path):
@@ -971,11 +1039,12 @@ def resolve_car(args, warnings):
               "battery_kwh": args.battery_kwh or sf.get("battery_kwh") or stand_in_kwh or trim_kwh,
               "max_dc_kw": args.max_dc_kw or sf.get("max_dc_kw"),
               "kwh_per_100km": args.kwh_per_100km or (sf.get("kwh_per_100km") if not args.ev_model else None),
-              "nacs_adapter": bool(args.nacs_adapter or sf.get("nacs_adapter")), "nrcan": None}
+              "nacs_adapter": bool(args.nacs_adapter or sf.get("nacs_adapter")), "nrcan": None,
+              "own_battery": bool(args.battery_kwh or sf.get("battery_kwh"))}
         if trim_kwh and ea["battery_kwh"] == trim_kwh:
             pk = model or "generic"
             car["battery_scaled"] = {"kwh": trim_kwh, "preset": pk, "preset_kwh": _ev_presets()[pk]["battery_kwh"]}
-            warnings.append("%s: its NRCan range and rating imply about %.0f kWh usable, less than the %s preset's "
+            warnings.append("%s: its NRCan range and rating imply about %.0f kWh usable, not the %s preset's "
                             "%.0f kWh, so charging uses %.0f kWh%s; pass --battery-kwh for your car's exact battery"
                             % (car.get("label") or "your EV", trim_kwh, pk, car["battery_scaled"]["preset_kwh"],
                                trim_kwh, "" if pk == "generic" else
@@ -1005,7 +1074,9 @@ def resolve_car(args, warnings):
             ea["nrcan"] = _figs(saved) if saved else None
         else:
             car["how"] = "class default"
-        if ea["nrcan"] and not ea["model"]:
+        car["ev_args"] = ea
+        e = build_ev(car, args, warnings) or {}
+        if src and not ea["model"]:
             miss = [f for f in ("battery_kwh", "max_dc_kw") if not ea[f]]
             if miss:
                 warnings.append("no EV preset matches %s, so charging uses the generic %s; pass %s for a real "
@@ -1013,8 +1084,11 @@ def resolve_car(args, warnings):
                                     {"battery_kwh": "70 kWh battery", "max_dc_kw": "150 kW fast charging"}[f]
                                     for f in miss), " and ".join("--" + f.replace("_", "-") for f in miss)))
                 car["generic_ev"] = True
-        car["ev_args"] = ea
-        build_ev(car, args, warnings)
+            if e and not car.get("plug") and not ea["nacs_adapter"]:
+                warnings.append("the plan assumes %s has a CCS fast-charging port: if yours is NACS (Tesla) or "
+                                "CHAdeMO, check the plugs at each stop before you go"
+                                % (car.get("label") or "your car"))
+        _port_notes(e, car, ea, src or {}, warnings)
 
     if failed is not None:
         nxt = ("your saved car" if car["how"] == "saved" else "your figure" if car["how"] == "flag" else
@@ -1119,8 +1193,8 @@ def car_lines(res):
         preset = e.get("key")
         kwh_given = ea.get("kwh_per_100km")
         if how == "class default":
-            first = ("not given, so charging assumes a generic EV (%s, %s). Pass --car \"YEAR MAKE MODEL\" or "
-                     "--ev-model for your car, or --save-car to keep it" % (bat or "70 kWh battery", figs)
+            first = ("not given, so charging assumes a generic EV (%s, %s, CCS plug). Pass --car \"YEAR MAKE "
+                     "MODEL\" or --ev-model for your car, or --save-car to keep it" % (bat or "70 kWh battery", figs)
                      if e else "not given, so energy assumes %s kWh/100 km. Pass --car \"YEAR MAKE MODEL\" for your "
                      "car's figure" % _fig(c.get("kwh_100km") or costs()["electricity"]["default_kwh_100km"]["value"]))
         elif how in ("flag", "saved") and kwh_given:
@@ -3601,6 +3675,8 @@ def render(res):
 
     ch = res.get("charging")
     if ch is not None:
+        def access(x):
+            return "; listed access: %s" % x["access"] if x.get("access") else ""
         n_st = len(ch.get("stops") or [])
         start = "from %d%%%s" % (round((ch.get("soc_start") or 0) * 100),
                                  " (assumed; pass --soc)" if ch.get("soc_assumed") else "")
@@ -3624,7 +3700,7 @@ def render(res):
                 ", %s ports" % _num(st["ports"]) if st.get("ports") else "", st.get("km_along") or 0, round((st.get("arrive_soc") or 0) * 100),
                 round((st.get("depart_soc") or 0) * 100), round(st.get("charge_min") or 0),
                 dc.money(st.get("cost") or 0), st.get("price_text") or st.get("price_source") or "",
-                ", +%d min detour" % st["detour_min"] if st.get("detour_min") else ""))
+                ", +%d min detour" % st["detour_min"] if st.get("detour_min") else "") + access(st))
         if ch.get("return_soc_needed"):
             L.append("     to drive home without charging, leave the destination with %d%%"
                      % round(ch["return_soc_needed"] * 100))
@@ -3635,23 +3711,30 @@ def render(res):
                                     " (charged at the destination)" if rp.get("charge_at_destination") else "")
             if rp.get("feasible") is False:
                 L.append("     drive back from %s: no reachable fast charger found for the whole way (see "
-                         "WARNINGS); charge at the destination" % back_from)
+                         "WARNINGS); %s" % (back_from, "charge at the destination" if ch.get("dest_chargers") else
+                                            "find a charger near the destination first"))
             elif stops:
                 L.append("     drive back from %s: %d stop%s%s, %s extra, public charging ~%s (in the round trip "
                          "total): %s" % (
                              back_from, len(stops), "" if len(stops) == 1 else "s",
                              " (estimate)" if rp.get("estimated") else "", dc.fmt_dur(rp.get("extra_s") or 0),
                              dc.money(rp.get("public_cost") or 0),
-                             "; ".join("%s at km %.0f, %d min" % (s.get("name"), s.get("km_along") or 0,
-                                                                  round(s.get("charge_min") or 0)) for s in stops)))
+                             "; ".join("%s at km %.0f, %d min%s" % (
+                                 s.get("name"), s.get("km_along") or 0, round(s.get("charge_min") or 0),
+                                 " (listed access: %s)" % s["access"] if s.get("access") else "") for s in stops)))
+                if rp.get("low_start_note"):
+                    L.append("     drive back: %s%s" % (rp["low_start_note"][0].lower(), rp["low_start_note"][1:]))
                 if rp.get("stretch_note"):   # stops that charge above the charge limit, and to how much
                     L.append("     drive back: %s%s" % (rp["stretch_note"][0].lower(), rp["stretch_note"][1:]))
         for dch in (ch.get("dest_chargers") or [])[:3]:
             L.append("     near the destination: %s (%s, %s kW, %.1f km)%s" % (
                 dch.get("name"), dch.get("network") or "?", _num(dch.get("max_kw")), dch.get("km") or 0,
-                ", " + dch["price_text"] if dch.get("price_text") else ""))
+                ", " + dch["price_text"] if dch.get("price_text") else "") + access(dch))
         for n in ch.get("notes") or []:
             L.append("     " + n)
+        if ch.get("back_unsearched") and not rp:
+            L.append("     no charger on the way back was looked up: find one in PlugShare or the car's planner before "
+                     "you leave")
 
     inc = res.get("incidents") or {}
     if inc.get("items") or inc.get("pointer"):

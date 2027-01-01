@@ -1,6 +1,6 @@
 {
  "verified": "2026-10-10",
- "about": "EV charging-stop model for drive_plan.py (ev_charging.py). Car presets, Ontario DC fast network prices, consumption and charge-time factors. Usable kWh = evkx energy added 0 to 100%; f_10_80 = evkx average 10-80% power / peak DC power; highway and city kWh/100 km = NRCan ratings. nrcan_ref = the NRCan row behind the preset's figures (range and combined rating); drive_plan.py scales the battery of a looked-up EV whose NRCan range x rating implies a battery more than 10% smaller than the preset's (its energy x the preset's usable kWh / reference energy; the median of those ratios for an EV with no preset).",
+ "about": "EV charging-stop model for drive_plan.py (ev_charging.py). Car presets, Ontario DC fast network prices, consumption and charge-time factors. Usable kWh = evkx energy added 0 to 100%; f_10_80 = evkx average 10-80% power / peak DC power; highway and city kWh/100 km = NRCan ratings. nrcan_ref = the NRCan row behind the preset's figures (range and combined rating); drive_plan.py scales the battery of a looked-up EV whose NRCan range x rating implies a battery more than 10% smaller than the preset's (its energy x the preset's usable kWh / reference energy), and gives an EV with no preset the battery its own energy implies, smaller or larger than the generic 70 kWh (x the median of those ratios). The same ratio turns the rating, which counts energy at the plug, into battery energy, so a full battery drives the official range at the rated use.",
  "nrcan_source": "https://open.canada.ca/data/dataset/98f1a129-f628-4ce4-b24d-6f16bf24dd64",
  "cars": {
   "ioniq5": {"name": "Hyundai IONIQ 5 Long Range AWD (2022 to 2025, CCS1 port)", "battery_kwh": 80.0, "max_dc_kw": 260, "f_10_80": 0.675,
@@ -69,6 +69,15 @@
   "NACS": {"connectors": ["TESLA"], "with_adapter": ["J1772COMBO"], "adapter": "CCS1 adapter"},
   "CHADEMO": {"connectors": ["CHADEMO"], "with_adapter": [], "adapter": "none"}
  },
+ "nacs_ports": {
+  "about": "models that changed to (or came with) a NACS port in Canada: \"from\" = first model year with it, \"before\" = the years with a CCS port, \"preset\" = the cars entry it belongs to. Teslas are not listed: all have NACS",
+  "cars": [
+   {"make": "Hyundai", "model": "IONIQ 5", "preset": "ioniq5", "from": 2026, "before": "2022 to 2025", "source": "https://www.hyundaicanada.com/en/about/faq (IONIQ 5 and IONIQ 9, 2026 model year onwards), read 2027-01-01"},
+   {"make": "Hyundai", "model": "IONIQ 9", "from": 2026, "source": "https://www.hyundaicanada.com/en/about/faq ; https://www.hyundainews.ca/releases/4418, read 2027-01-01"},
+   {"make": "Kia", "model": "EV9", "preset": "ev9", "from": 2026, "before": "2024 to 2025", "source": "https://finance.yahoo.com/news/kia-canadas-electric-vehicles-adopt-180000660.html (Kia Canada release, 2025-04-28), read 2027-01-01"},
+   {"make": "Kia", "model": "EV6", "from": 2025, "before": "2022 to 2024", "source": "https://finance.yahoo.com/news/kia-canadas-electric-vehicles-adopt-180000660.html (Kia Canada release, 2025-04-28), read 2027-01-01"}
+  ]
+ },
  "tesla_access": {
   "tesla_only_text": "Open to Teslas only",
   "partner_text": "NACS partner enabled",
@@ -117,6 +126,8 @@
   "charger_limited_f": 0.9,
   "plug_in_min": 5,
   "reserve": {"default": 0.15, "below_0C": 0.20, "single_stall": 0.20},
+  "low_start_margin": 0.10,
+  "low_start_margin_note": "policy value: a start at most this far above the reserve may reach its first charger below the reserve, and the plan says so",
   "max_soc": 0.80,
   "max_soc_stretch": 0.95,
   "max_soc_stretch_note": "policy value, not a measured figure: when no plan stays within max_soc because a gap after a stop is too long, the stops may charge up to this, each only as far as its next leg needs; charge times above 80% are understated (charge time uses the 10-80% factor, no taper)",
@@ -129,7 +140,7 @@
   "level2_kw": 7.0,
   "level2_max_kw": 7.2,
   "level2_efficiency": 0.9,
-  "level2_note": "Level 2 hours = kWh / (min(site kW, 7.2) * 0.9); 0.9 is an assumed AC charging efficiency (onboard charger losses), not a measured figure",
+  "level2_note": "Level 2 hours = kWh / (min(site kW, 7.2) * 0.9); the kWh are battery energy and 0.9 is an assumed AC charging efficiency (onboard charger losses), not a measured figure",
   "low_arrival_soc": 0.20,
   "final_margin": 0.05,
   "final_margin_note": "the last stop adds 5 points over the reserve so arrival is not at the bare minimum"

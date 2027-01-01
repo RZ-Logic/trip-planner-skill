@@ -41,7 +41,7 @@ is more than six months old.
 | Ontario Northland coach | Yes (GTFS) | Toronto-Barrie-Orillia-Gravenhurst-Bracebridge-Huntsville-North Bay and Toronto-Parry Sound-Sudbury. The Northlander train is in the file but not in service yet (excluded). |
 | FlixBus | Yes (GTFS, UTC times converted) | Toronto-London-Sarnia, Toronto-Niagara Falls, Toronto-Kingston-Gananoque-Ottawa, Toronto-Muskoka-North Bay, Toronto-Barrie-Wasaga-Collingwood-Blue Mountain-Owen Sound, Peterborough. Sauble Beach/Port Elgin only to 2026-10-19; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book ahead. All FlixBus times in this file are local Toronto time; the feed publishes UTC (subtract 4 h from UTC times before 06:00 UTC on 2026-11-01 and 5 h from then: a coach shown at 02:00 UTC on Nov 1 leaves at 22:00 on Oct 31). |
 | Megabus (Coach Canada) | Hand-entered (`megabus-on-east`) | Toronto, Pearson, Scarborough to Kingston, Brockville, Ottawa (2720/2730, some continue to Cornwall and Montreal, not modelled) and Mississauga-Pearson-Yorkdale-Port Hope-Trenton-Belleville-Napanee-Kingston (2711). From the live booking API 2026-10-10. Toronto-Niagara Megabus was reported cancelled in June 2026. Online fares only. |
-| Megabus (Badder Bus) 2740 | Hand-entered (`megabus-on-west`) | Toronto Union to London Wellington Rd S and Western University, 4 daily trips each way plus 4 Thu-Mon; about $27 (range $10-49). Booking open to 2027-01-05. |
+| Megabus (Badder Bus) 2740 | Hand-entered (`megabus-on-west`) | Toronto Union to London Wellington Rd S and Western University, 4 daily trips each way plus 4 Thu-Mon; about $27 (range $10-49). Times checked to 2027-01-05 only: confirm on ca.megabus.com. |
 | Onex | Hand-entered (`onex`) | London-Kitchener (Sportsworld)-**Milton GO carpool lot**-Mississauga (800 Boyer)-Pearson-Toronto (44 York St); Toronto-Ottawa via Kingston (Fri-Sun); Brampton-Toronto-Niagara Falls-Buffalo Airport. From Milton: to London 10:50 Mon-Fri, 11:50 Sat-Sun, late evenings; to Toronto 03:45 and 19:05. Flex fare about $27, online only; be at the stop 10 min early. |
 | Rider Express, Robert Q, Trailways | No | Not in the data (no current public timetable). Rider Express (Mississauga to London) can fill gaps; check its site. |
 | Parkbus | Only the Pinery day trip (2026-10-24) | Seasonal park buses (Algonquin, Bruce Peninsula, Killbear, Arrowhead) sell out and publish dates late. |
@@ -738,19 +738,20 @@ dates (`except`).
 - **Ride-hail and taxis:**
   - Uber no; the County promotes the Uride app instead.
   - The Taxi Guy 613-403-2766; Button's Shuttle 613-919-0595.
-  - By-law maximum fares from Picton (2023, including HST): Bloomfield CA$17.60, Lake on the Mountain 19.80, Wellington 30.80, Sandbanks gates 35.20, Belleville about 60.50, Kingston 121.00.
+  - By-law maximum fares for a pickup in Picton (2026, unchanged for 2027): within Picton CA$10, Bloomfield CA$20, Glenora Ferry CA$20, Lake on the Mountain CA$25, Sandbanks gate CA$30, Wellington CA$35, Consecon CA$60, downtown Belleville CA$60, Belleville VIA CA$70, Napanee CA$75, Trenton CA$80, Kingston CA$150; beyond the listed points CA$1.60/km more.
+  - A pickup outside Picton adds the Picton fare to that pickup: from Sandbanks or Wellington, ask for the total when you book. The script's price does not include that part.
 - **Pitfalls:**
-  - No weekday County Transit on Thanksgiving 2026-10-12, Christmas, New Year's Day, Family Day, Good Friday or Victoria Day.
-  - The summer weekend buses (CT-2/CT-3) end Sun 2026-10-18, and that Sunday is missing from the GTFS. After that, only CT-1 on weekdays plus on-demand.
+  - No weekday County Transit on Thanksgiving, Christmas, New Year's Day, Family Day, Good Friday or Victoria Day.
+  - The weekend buses (CT-2/CT-3) run in summer and early fall only. The rest of the year there is only CT-1 on weekdays plus on-demand.
   - Winter weather and driver shortages caused cancellations in January 2026.
   - There are few taxis, so book ahead on weekends.
 - **Sources:**
   - https://www.thecounty.ca/public-and-specialized-transit/
   - https://myride.quintetransit.ca/gtfs/google_transit.zip
-  - https://www.thecounty.ca/wp-content/uploads/2023/09/Taxi-Fare-Rate-Schedule-per-2023-Fees-and-Charges-By-Law.pdf
+  - https://princeedwardcounty.civicweb.net/document/345847/ (By-law 148-2025, Schedule I, 2026 taxi fares); https://princeedwardcounty.civicweb.net/document/360374/ (2027 fees, same taxi fares)
 
 ### Sandbanks Provincial Park
-- **Why go / best season:** freshwater dunes and beaches. Go July and August; the 2026 park season runs to 2026-10-26 (another listing says Oct 31).
+- **Why go / best season:** freshwater dunes and beaches. Go July and August; the park closes for the winter in late October (dates: ontarioparks.ca/park/sandbanks).
 - **Gateways:** Picton (County Transit CT-1) or Wellington Recreation Centre (CT-2, summer weekends only).
 - **From the GTA by transit:** as for Picton. Belleville, then CT-1 to Picton, then a taxi.
 - **Last mile:**
@@ -766,17 +767,17 @@ dates (`except`).
 - **Sources:**
   - https://www.ontarioparks.ca/park/sandbanks
   - https://www.thecounty.ca/public-and-specialized-transit/
-  - https://www.thecounty.ca/wp-content/uploads/2023/09/Taxi-Fare-Rate-Schedule-per-2023-Fees-and-Charges-By-Law.pdf
+  - https://princeedwardcounty.civicweb.net/document/345847/ (By-law 148-2025, Schedule I, 2026 taxi fares); https://princeedwardcounty.civicweb.net/document/360374/ (2027 fees, same taxi fares)
 
 ### Wellington (Prince Edward County)
-- **Why go / best season:** wineries, Wellington beach and Pumpkinfest (2026-10-18). Go June to October.
+- **Why go / best season:** wineries, Wellington beach and Pumpkinfest (mid October). Go June to October.
 - **Gateways:** Wellington Recreation Centre (CT-2 terminus).
 - **From the GTA by transit:** Belleville (VIA, FlixBus or Megabus), then County Transit CT-2 Summer Weekend Connector (GTFS).
   - Runs Friday evening, Saturday, and Sunday to early afternoon, 2026-07-03 to 10-18.
   - Saturday departures from Belleville Terminal: 11:01, 12:47, 15:03, 16:49, 18:35 and 20:21, arriving 53 min later.
   - Saturday departures from Wellington: 10:08, 11:54, 13:40, 15:56, 17:42, 19:28 and 21:14.
 - **Last mile:** walk in the village. CT-3 loops Picton to Bloomfield hourly for transfers on weekends.
-- **Ride-hail and taxis:** Uber no. PEC taxis come from Picton (maximum CA$30.80 from Picton).
+- **Ride-hail and taxis:** Uber no. PEC taxis come from Picton (maximum CA$35 from Picton; a pickup in Wellington adds that CA$35 to the fare).
 - **Pitfalls:**
   - The last weekend of service is 2026-10-16 to 18, and Sunday 10-18 is missing from the GTFS.
   - Outside summer weekends, Wellington has no fixed transit (CT-1 serves Picton, Bloomfield and Belleville only).

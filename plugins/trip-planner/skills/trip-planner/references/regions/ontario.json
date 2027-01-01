@@ -11435,7 +11435,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11445,10 +11445,10 @@
       ],
       "taxi_rate": {
         "base": 4.0,
-        "per_km": 1.8,
+        "per_km": 1.7,
         "min_fare": 10.0
       },
-      "note": "No Uber; County-backed Uride app as alternative. Taxi rate fitted to the 2023 by-law maximum fares (approx). 2026 county taxi schedule: Belleville VIA $70, Kingston $150, $1.60/km beyond listed points."
+      "note": "No Uber; County-backed Uride app as alternative. Taxi rate fitted to the county's 2026 maximum fares from Picton (approx)."
     },
     {
       "name": "Sandbanks Provincial Park",
@@ -11460,7 +11460,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11469,8 +11469,9 @@
         }
       ],
       "taxi_rate": {
-        "base": 12.0,
-        "per_km": 1.0
+        "base": 4.0,
+        "per_km": 1.7,
+        "min_fare": 10.0
       },
       "note": "No transit into the park; pre-book the return taxi (Picton to gates max CA$35.20)."
     },
@@ -11484,7 +11485,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11493,10 +11494,11 @@
         }
       ],
       "taxi_rate": {
-        "base": 12.0,
-        "per_km": 1.0
+        "base": 4.0,
+        "per_km": 1.7,
+        "min_fare": 10.0
       },
-      "note": "No Uber; PEC taxis come from Picton (Picton to Wellington max CA$30.80)."
+      "note": "No Uber; PEC taxis come from Picton (maximum CA$35 from Picton; a pickup in Wellington adds that CA$35 to the fare)."
     },
     {
       "name": "Belleville",

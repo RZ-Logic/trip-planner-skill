@@ -63,6 +63,17 @@ jobs:
         working-directory: demo
       - run: npm test
         working-directory: demo
+      # A look by eye: a browser can draw the page wrongly in a way no test asks about.
+      - name: Pictures of the page as this browser draws it
+        if: ${{ !cancelled() }}
+        run: node test/shots.mjs shots
+        working-directory: demo
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: page-${{ matrix.browser }}
+          path: demo/shots
+          retention-days: 7
 
   # The upload and the publishing are two jobs. In one job, GitHub sometimes
   # does not find the upload yet, and running it again cannot repair that

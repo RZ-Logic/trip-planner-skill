@@ -222,15 +222,17 @@ test('without its data the page says so and leaves the empty parts out', async (
 // A walk through what the page can look like. The third stop of the list is not there at 23:30.
 const PRESSES = ['', 'station 2', 'show', 'listed 2', 'table', 'time 1380', 'time 1410', 'time 1260', 'over', 'station 0'];
 test('nothing touches or runs off the screen, from 320 to 2560 px wide', async (t) => {
-  const page = await open(t);
+  const page = await open(t), found = {};
   for (const width of [320, 344, 360, 390, 430, 540, 700, 735, 737, 820, 1024, 1087, 1089, 1180, 1280, 1440, 1920, 2560]) {
     await page.setViewportSize({ width, height: 800 });
     await page.reload();
     for (const press of PRESSES) {
       await act(page, press);
-      assert.deepEqual(await page.evaluate(() => window.demo.layoutProblems()), [], `${width} px, ${press || 'opening'}`);
+      // every problem once at each width, with the press that first showed it
+      for (const problem of await page.evaluate(() => window.demo.layoutProblems())) (found[`${width} px`] ??= {})[problem] ??= press || 'opening';
     }
   }
+  assert.deepEqual(found, {});
 });
 
 test('text at twice its size on a small phone: every stop can still be picked', async (t) => {

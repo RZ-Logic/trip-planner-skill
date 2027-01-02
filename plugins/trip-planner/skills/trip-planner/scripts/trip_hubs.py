@@ -18,16 +18,19 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import atexit
 import bisect
 import calendar
 import csv
 import datetime as dt
+import filecmp
 import hashlib
 import io
 import json
 import math
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -1400,11 +1403,86 @@ def _feed_cache_path(fid, url):
     return os.path.join(cache_dir(), "%s-%s.zip" % (re.sub(r"[^A-Za-z0-9_.-]", "_", fid), digest))
 
 
+def _prev_path(path):
+    """Where the one earlier copy of a cached feed is kept: NAME.zip -> NAME.prev.zip."""
+    return path[:-len(".zip")] + ".prev.zip"
+
+
+def _yesterday():
+    """The first service day that still matters: last night's trips run past midnight."""
+    return utc_now().date() - dt.timedelta(days=1)
+
+
+def _first_day_lost(old, new):
+    """The first day from yesterday on that file `old` has service on and that lies outside the dates of file `new`
+    (None: no such day). A day inside them without service is the new file's word, not a gap."""
+    gz = GtfsZip(old)
+    (_a, last), (lo, hi) = active_services(gz, [])[1], active_services(GtfsZip(new), [])[1]
+    day, days = _yesterday(), []
+    while last and day <= last and len(days) < 400:
+        if lo is None or not lo <= day <= hi:
+            days.append(day)
+        day += dt.timedelta(days=1)
+    act = active_services(gz, days)[0]
+    return next((d for d in days if act[d]), None)
+
+
+def keep_previous(path, new):
+    """Call before the download `new` replaces the cached feed at path. Agencies publish the next period while the
+    current one still runs: when the cached file has service the new one does not reach back (or on) to, keep it
+    beside the new one. One earlier copy per address, the one that fills the nearest day. Never fails the download."""
+    prev = _prev_path(path)
+    snap = "%s.%d.part" % (prev, os.getpid())
+    try:
+        if not os.path.exists(path) or filecmp.cmp(path, new, shallow=False):
+            return
+        shutil.copy2(path, snap)   # judge a copy (with its date): another run may replace the file at any moment
+        if filecmp.cmp(snap, new, shallow=False):
+            return
+        lost = _first_day_lost(snap, new)
+        if lost is None:
+            return
+        kept = _first_day_lost(prev, new) if os.path.exists(prev) else None
+        if kept is None or lost <= kept:
+            os.replace(snap, prev)
+    except Exception as e:  # noqa: BLE001  (an unreadable old file, a full disk, a copy another run is reading)
+        log("warning: the earlier copy of %s was not kept (%s)" % (os.path.basename(path), e))
+    finally:
+        _remove_quietly(snap)
+
+
+def previous_copy(fid, url):
+    """The earlier copy kept for this address, or None. Deleted once its last service day is over."""
+    if os.path.exists(url):   # a local file has none
+        return None
+    try:
+        prev = _prev_path(_feed_cache_path(fid, url))
+    except OSError:   # no cache folder can be made
+        return None
+    try:
+        last = active_services(GtfsZip(prev), [])[1][1] if os.path.exists(prev) else None
+    except OSError:   # in use by another run
+        return None
+    except Exception:  # noqa: BLE001  (not a timetable: nothing to keep)
+        last = None
+    if last and last >= _yesterday():
+        return prev
+    _remove_quietly(prev)
+    return None
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def fetch_url(fid, url, max_age_h, refresh, warnings=None):
     """Download a feed (or use a local path) with a per-URL cache file."""
     if os.path.exists(url):
         return url
-    path = _feed_cache_path(fid, url)
+    path, mine = _feed_cache_path(fid, url), None
     if os.path.exists(path) and not refresh and time.time() - os.path.getmtime(path) < max_age_h * 3600:
         return path
     tmp = "%s.%d.part" % (path, os.getpid())
@@ -1444,29 +1522,32 @@ def fetch_url(fid, url, max_age_h, refresh, warnings=None):
                 raise ValueError("a zip of GTFS zips (one per mode), which is not supported; unpack it and pass "
                                  "each inner zip with --feed")
             raise ValueError("not a GTFS zip (missing stops/trips/stop_times)")
-        try:
-            os.replace(tmp, path)
-        except OSError:
-            if not os.path.exists(path):   # another run is replacing it right now
-                raise
-        return path
+        keep_previous(path, tmp)
+        for wait in (0.2, 0.5, 1.0, 0):   # Windows refuses while another run reads or replaces the old file
+            try:
+                os.replace(tmp, path)
+                return path
+            except OSError:
+                if not os.path.exists(path):
+                    raise
+                time.sleep(wait)
+        mine = tmp   # still in use: this run reads its own download, never the old file it was told to renew
+        atexit.register(_remove_quietly, mine)
+        return mine
     except Exception as e:  # noqa: BLE001
         if os.path.exists(path):
             age_d = (time.time() - os.path.getmtime(path)) / 86400.0
             log("warning: could not refresh %s (%s); using cached copy" % (fid, _scrub(e, url)))
             if warnings is not None:
-                warnings.append("%s could not be refreshed (%s); used a cached copy %.1f days old"
-                                % (fid, _scrub(e, url), age_d))
+                warnings.append("%s could not be refreshed from %s (%s); used a cached copy %.1f days old"
+                                % (fid, safe_url(url), _scrub(e, url), age_d))
             if isinstance(e, urllib.error.HTTPError):
                 close_quietly(e)
             return path
         raise
     finally:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+        if mine is None:
+            _remove_quietly(tmp)
 
 
 # exceptions that mean a bug in this code rather than a broken feed (bad data raises OSError, ValueError,
@@ -1494,6 +1575,8 @@ class GtfsZip:
         self.z = zipfile.ZipFile(path)
         check_zip_sizes(self.z)
         self.names = {}
+        st = os.stat(path)
+        self.key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
         for n in self.z.namelist():
             if not n.endswith("/"):
                 self.names.setdefault(os.path.basename(n), n)
@@ -1529,9 +1612,23 @@ def feed_timezone(path):
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
+_USED_SERVICES = {}   # GtfsZip.key -> service ids: a file is opened to choose it and again to load it
+
+
+def services_with_trips(gz):
+    """The service ids trips.txt uses. Some files list dates for a service that no trip has: that is no service, and
+    must not hide that the timetable has ended."""
+    if gz.key not in _USED_SERVICES:
+        idx, rows = gz.table("trips.txt")
+        i = idx.get("service_id", 0)
+        _USED_SERVICES[gz.key] = {r[i].strip() for r in rows if len(r) > i}
+    return _USED_SERVICES[gz.key]
+
+
 def active_services(gz, dates):
+    """({date: service ids that run}, [first, last] date of the file), from services that have trips."""
     out = {d: set() for d in dates}
-    span = [None, None]
+    span, used = [None, None], services_with_trips(gz)
 
     def note(d):
         if span[0] is None or d < span[0]:
@@ -1545,6 +1642,8 @@ def active_services(gz, dates):
             if not r:
                 continue
             sid = col(r, idx, "service_id")
+            if sid not in used:
+                continue
             try:
                 start, end = parse_date(col(r, idx, "start_date")), parse_date(col(r, idx, "end_date"))
             except (ValueError, IndexError):
@@ -1557,7 +1656,7 @@ def active_services(gz, dates):
     if gz.has("calendar_dates.txt"):
         idx, rows = gz.table("calendar_dates.txt")
         for r in rows:
-            if not r:
+            if not r or col(r, idx, "service_id") not in used:
                 continue
             try:
                 d = parse_date(col(r, idx, "date"))
@@ -1624,38 +1723,135 @@ def feed_check(path, day, near):
     return bool(act[day]), span, close
 
 
-def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None):
-    """First URL whose file has service on the trip date. Returns path, or None when the feed has no
-    stop near the origin or destination. URLs that failed earlier in this run (`bad_urls`, url -> error)
-    are not downloaded again."""
-    first, notes = None, []
-    bad_urls = {} if bad_urls is None else bad_urls
+REFETCH_S = 3600   # a cached file this old is downloaded again before its dates are believed to leave a day out
+
+
+def _outside(span, day):
+    """True when day is not within a file's dates. Inside them, a day without service is a fact of its calendar."""
+    return span[0] is None or not span[0] <= day <= span[1]
+
+
+def current_file(fid, url, day, near, args, warnings, got, refetch=True):
+    """(path, has service on day, its dates, has a stop near) of the file at this address now. A cached one whose
+    dates leave out `day` is downloaded again, once: the agency may have published the next period since. got: {url:
+    (path, downloaded again)} of this run, so no address is asked twice for the same answer."""
+    path, again = got.get(url) or (fetch_url(fid, url, args.max_age_hours, args.refresh, warnings), False)
+    got[url] = (path, again)
+    covers, span, close = feed_check(path, day, near)
+    if close and not covers and refetch and not again and path != url and _outside(span, day) \
+            and time.time() - os.path.getmtime(path) > REFETCH_S:
+        path = fetch_url(fid, url, args.max_age_hours, True, warnings)
+        got[url] = (path, True)
+        covers, span, close = feed_check(path, day, near)
+    return path, covers, span, close
+
+
+def copy_date(path):
+    """The day a cached file was downloaded (an earlier copy keeps it)."""
+    return dt.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+
+
+def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None, got=None, refetch=True):
+    """First URL whose file has service on the trip date, else the earlier copy kept from one of them that has.
+    Returns path, or None when the feed has no stop near the origin or destination. URLs that failed earlier in this
+    run (`bad_urls`, url -> error) are not downloaded again. got, refetch: see current_file."""
+    first, notes, failed, other_day = None, [], [], False
+    bad_urls, got = {} if bad_urls is None else bad_urls, {} if got is None else got
+    earlier = [(url, previous_copy(fid, url)) for url in urls]   # also deletes the ones that are over
+    spans = {}
     for i, url in enumerate(urls):   # messages show safe_url(url): a feed URL can carry an API key
+        if url not in bad_urls:
+            try:
+                path, covers, span, close = current_file(fid, url, day, near, args, warnings, got, refetch)
+            except Exception as e:  # noqa: BLE001
+                bad_urls[url] = e
         if url in bad_urls:
-            notes.append("%s failed (%s)" % (safe_url(url), _scrub(bad_urls[url], url)))
-            continue
-        try:
-            path = fetch_url(fid, url, args.max_age_hours, args.refresh, warnings)
-            covers, span, close = feed_check(path, day, near)
-        except Exception as e:  # noqa: BLE001
-            bad_urls[url] = e
-            notes.append("%s failed (%s)" % (safe_url(url), _scrub(e, url)))
+            failed.append("%s failed (%s)" % (safe_url(url), _scrub(bad_urls[url], url)))
+            notes.append(failed[-1])
             continue
         if not close:
             return None
         if covers:
             if i > 0:
                 plain = urllib.parse.urlsplit(url).scheme == "http"
-                warnings.append("%s: used fallback copy #%d (%s) because: %s%s" % (
+                warnings.append("%s: used fallback copy #%d (%s) because: %s%s%s" % (
                     label, i, safe_url(url), "; ".join(notes),
+                    ". The files disagree about that day, so check the operator's schedule for it" if other_day else "",
                     (". This copy came over unencrypted http and could not be checked against the agency's own "
                      "site, so confirm the times with the operator" if plain else "")))
             return path
-        notes.append("%s covers %s..%s, not %s" % (safe_url(url), span[0], span[1], day.isoformat()))
+        spans[url] = span
+        if _outside(span, day):
+            notes.append("%s covers %s..%s, not %s" % (safe_url(url), span[0], span[1], day.isoformat()))
+        else:
+            other_day = True
+            notes.append("%s shows no service on %s (its dates: %s to %s)"
+                         % (safe_url(url), day.isoformat(), span[0], span[1]))
         first = first or path
+    for url, prev in earlier:
+        # a day inside the new file's dates is the new file's to answer: only a day it does not reach is filled
+        if not prev or not _outside(spans.get(url) or (None, None), day):
+            continue
+        try:
+            covers, _span, close = feed_check(prev, day, near)
+        except Exception:  # noqa: BLE001
+            continue
+        if covers and close:
+            span = spans.get(url) or (None, None)
+            warnings.append("%s: %s, so the earlier file, downloaded %s, is used for %s%s. Confirm the times with "
+                            "the operator." % (label, "the timetable published now " + (
+                                "could not be read" if span[0] is None else "starts on %s" % span[0] if day < span[0]
+                                else "ends on %s" % span[1]), copy_date(prev), day.isoformat(),
+                                " (%s)" % "; ".join(failed) if failed else ""))
+            return prev
     if first:
+        if failed:   # say which address is dead: the missing day is not just a late update
+            warnings.append("%s: %s, and no other copy has service on %s. Use the operator's own schedule."
+                            % (label, "; ".join(failed), day.isoformat()))
         return first  # load_feed reports the missing service day
     raise RuntimeError("; ".join(notes) or "no URL")
+
+
+def missing_days(span, reach, day, own, t0, t_end, holidays=None):
+    """Service days outside a file's dates whose trips can run from t0 to t_end (seconds after midnight of `day`):
+    the days before whose runs are still on the road, and the days after that begin in it. Not the trip's own day
+    (choose_feed_file looked for that), nor a holiday the region file settles."""
+    days = [day + dt.timedelta(days=i) for i in range(-((reach - t0 - 1) // 86400), (t_end - 1) // 86400 + 1)]
+    return [d for d in days if d != own and _outside(span, d) and not (holidays or {}).get(d)]
+
+
+def fill_missing_days(net, fid, label, urls, days, needed, span, near, args, bad_urls, got, refetch, load):
+    """Load each of `days` (missing_days) on its own from an earlier copy kept or another listed address, so the first
+    and last night of a timetable period keep their trips, and say so; else, for a day in `needed`, say what is
+    missing. load(path, only): load_feed for this feed."""
+    edge = {d: "starts on %s" % span[0] if d < span[0] else "ends on %s" % span[1] for d in days}
+    which = {d: "trips of %s%s" % (d.isoformat(), " still running then" if d < span[0] else "") for d in days}
+    for d in days:
+        found = None
+        for url, kept in [(u, True) for u in urls] + [(u, False) for u in urls if u not in bad_urls]:
+            try:
+                if kept:
+                    path = previous_copy(fid, url)
+                    covers, _span, close = feed_check(path, d, near) if path else (False, None, False)
+                else:   # a file that starts too late never reaches back: only a later day is worth a new download
+                    path, covers, _span, close = current_file(fid, url, d, near, args, net.warnings, got,
+                                                              refetch and d > span[1])
+                if covers and close:
+                    n = len(net.conns)
+                    load(path, (d,))
+                    found = ("the earlier file, downloaded %s" % copy_date(path) if kept
+                             else "another copy (%s)" % safe_url(url)) if len(net.conns) > n else ""
+                    break
+            except Exception as e:  # noqa: BLE001  (the trip's own day is loaded: a broken copy costs only the night)
+                log("warning: %s: no trips of %s from %s (%s)" % (label, d.isoformat(), safe_url(url), _scrub(e, url)))
+        if found:
+            net.idle_stops.pop(label, None)
+            net.warnings.append("%s: the timetable in use %s, so its %s are from %s. Confirm them with the operator."
+                                % (label, edge[d], which[d], found))
+        elif found is None and d in needed:
+            net.warnings.append("%s: its timetable %s and no copy with the day %s was found, so any %s are missing "
+                                "from this answer. Check the operator's schedule."
+                                % (label, edge[d], "before" if d < span[0] else "after", which[d]))
 
 
 def fill_missing_times(rows, pos=None):
@@ -1751,6 +1947,8 @@ class Network:
         self.trip_checks = {}  # trip index -> a hand-entered trip's "check" note (published times that look wrong)
         self.warnings = []
         self.timezones = set()
+        self.stop_index = {}  # (feed label, stop_id, lat, lon) -> stop
+        self.run_reach = {}   # feed label -> run_reach() of its file
 
     def add_stop(self, name, lat, lon, feed, zone):
         self.stop_name.append(name)
@@ -1875,12 +2073,43 @@ def holiday_substitute(gz, d, mode):
     return None   # the file covers neither: nothing to substitute
 
 
+NIGHT_REACH_S = 29 * 3600   # a local agency's last runs of a service day are over by 05:00 the next morning
+LONG_FILE_M = 500000.0      # stops farther apart than this: trains and coaches that can be on the road for days
+
+
+def run_reach(gz):
+    """How long after midnight of its service day a run of this file can still be on the road, in seconds. Only for
+    a file whose stops lie far apart is that looked up, at the cost of reading stop_times.txt once more."""
+    lats, lons = [], []
+    idx, rows = gz.table("stops.txt")
+    for r in rows:
+        try:
+            lat, lon = float(col(r, idx, "stop_lat")), float(col(r, idx, "stop_lon"))
+        except ValueError:
+            continue
+        if lat or lon:
+            lats.append(lat)
+            lons.append(lon)
+    if not lats or haversine_m(min(lats), min(lons), max(lats), max(lons)) < LONG_FILE_M:
+        return NIGHT_REACH_S
+    idx, rows = gz.table("stop_times.txt")
+    i, last = idx["departure_time"], 0
+    for r in rows:
+        hour = r[i].split(":")[0].strip() if len(r) > i else ""
+        if hour.isdigit():
+            last = max(last, int(hour))
+    return min(max(NIGHT_REACH_S, (last + 1) * 3600), 8 * 86400)
+
+
 def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=None, region=None,
-              exclude_routes=None, board_buffer_s=0, provenance=None):
+              exclude_routes=None, board_buffer_s=0, provenance=None, own=None, only=None):
     """Add a feed's connections between t0 and t_end (seconds after midnight of `day`, local time).
     holidays: {date: mode} for holidays the file does not mark. local_tz: the trip's zone; a feed that keeps
     another clock (FlixBus publishes UTC) is shifted to it. exclude_routes: route ids or names to drop.
-    provenance: feed_provenance() of a hand-entered feed, to mark trips whose times are projected."""
+    provenance: feed_provenance() of a hand-entered feed, to mark trips whose times are projected. own: the trip's own
+    day, when that is not `day` (an arrive-by window that starts the evening before). only: add the trips of these
+    service days and nothing else (the rest came from another file of the same feed). Returns the feed's entry for the
+    FEEDS line."""
     gz = GtfsZip(path)
     tz, agencies, first_agency = None, {}, None
     if gz.has("agency.txt"):
@@ -1895,8 +2124,10 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             page = safe_text(col(r, idx, "agency_fare_url") or col(r, idx, "agency_url"))   # printed, never opened
             if page:
                 net.fare_urls.setdefault((label, name), page)
-    days = [day - dt.timedelta(days=1), day, day + dt.timedelta(days=1)]
-    shifts = [0, 0, 0]   # per service day, so a window across a clock change stays right
+    own, reach = own or day, run_reach(gz)   # a run can leave days before it gets here
+    back, ahead = (reach - 1) // 86400, max(1, (t_end - 1) // 86400)
+    days = [day + dt.timedelta(days=i) for i in range(-back, ahead + 1)]
+    shifts = [0] * len(days)   # per service day, so a window across a clock change stays right
     feed_tz, run_fix = tz, None
     if tz and local_tz and not same_clock(tz, local_tz, *days):
         noon = dt.datetime.combine(day, dt.time(12))
@@ -1912,7 +2143,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
                 return int((offset_at_local(noon, local_tz, region)[0]
                             - offset_at_local(noon, tz, None)[0]).total_seconds())
             shifts = [zone_gap(d) for d in days]
-            log("%s keeps %s time: shifted %+.1f h to %s" % (label, tz, shifts[1] / 3600.0, local_tz))
+            log("%s keeps %s time: shifted %+.1f h to %s" % (label, tz, shifts[back] / 3600.0, local_tz))
             day0 = dt.datetime.combine(day, dt.time(0))
             base, memo = {}, {}   # base: offset -> service date, filled once offsets are built
 
@@ -1948,7 +2179,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         if exclude_routes and {rid, short, long_} & set(exclude_routes):
             skip_routes.add(rid)
 
-    offsets = [-86400 + shifts[0], shifts[1], 86400 + shifts[2]]
+    offsets = [86400 * (i - back) + s for i, s in enumerate(shifts)]
     if run_fix:
         base.update(zip(offsets, days))
     act, span = active_services(gz, days)
@@ -1958,17 +2189,21 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         if mode:
             sub = holiday_substitute(gz, d, mode)
             act[d] = sub or set()
-            if d == day and sub is not None:
+            if d == own and sub is not None and only is None:
                 substituted = True
                 net.warnings.append("%s: %s is a holiday this file does not mark, so %s (region notes)."
                                     % (label, d.isoformat(), "it has no service" if mode == "none"
                                        else "its %s schedule is used" % mode.capitalize()))
+    if only is not None:
+        act = {d: act[d] if d in only else set() for d in days}
     info = {"id": fid, "name": label, "path": os.path.basename(path),   # the file name only, not the home folder
             "service_from": span[0].isoformat() if span[0] else None,
             "service_to": span[1].isoformat() if span[1] else None,
-            "active_services_on_date": len(act[day]), "hand_entered": provenance is not None}
-    net.feeds.append(info)
-    fares = load_fares(gz)
+            "active_services_on_date": len(act[own]), "hand_entered": provenance is not None}
+    if only is None:
+        net.feeds.append(info)
+        net.run_reach[label] = reach
+    fares = load_fares(gz) if only is None else None
     if fares:
         net.fares[label] = fares
         if fares["contains_skipped"]:
@@ -2022,7 +2257,8 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         except ValueError:
             continue
         stops_raw[col(r, idx, "stop_id")] = (safe_text(col(r, idx, "stop_name")), lat, lon, col(r, idx, "zone_id"))
-    net.feed_stops[label] = [(v[1], v[2]) for v in stops_raw.values()]
+    if only is None:
+        net.feed_stops[label] = [(v[1], v[2]) for v in stops_raw.values()]
 
     lo, hi = t0 - 3600, t_end + 3 * 3600
     bad = [0]   # malformed rows of active trips, counted on the main pass only
@@ -2085,7 +2321,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
     per_trip, untimed = stream_stop_times()
     if untimed:  # interpolation needs the timed stops on both sides, even outside the window
         per_trip.update(stream_stop_times(only=untimed)[0])
-    if bad[0]:
+    if bad[0] and only is None:
         net.warnings.append("%s: %d malformed stop_times rows were skipped (missing columns, or a time not written "
                             "HH:MM:SS), so some of its trips may miss a stop." % (label, bad[0]))
 
@@ -2097,7 +2333,11 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             raw = stops_raw.get(sid)
             if raw is None:
                 return None
-            g = local[sid] = net.add_stop(raw[0], raw[1], raw[2], label, raw[3])
+            key = (label, sid, raw[1], raw[2])   # a day from another file of this feed: its stops are the same stops
+            g = net.stop_index.get(key)
+            if g is None:
+                g = net.stop_index[key] = net.add_stop(raw[0], raw[1], raw[2], label, raw[3])
+            local[sid] = g
         return g
 
     wrapped_n = bad_order = 0
@@ -2160,21 +2400,20 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
     # no service today, but last night's or the next day's trips can still run in the window: warn only when
     # nothing of the feed is in the window, or when the file does not cover the day at all
     added = len(net.conns) - n0
-    covered = bool(span[0] and span[0] <= day <= span[1])
-    night = added_by[offsets[0]]   # with no service today, the rest are the next day's
-    if not act[day] and not substituted and (not added or not covered):
+    night = sum(added_by[o] for o, d in zip(offsets, days) if d < own)   # the rest: today's or a later day's trips
+    if only is None and not act[own] and not substituted and (not added or _outside(span, own)):
         net.warnings.append("%s has NO service on %s (file covers %s to %s). %s" % (
-            label, day.isoformat(), info["service_from"], info["service_to"],
+            label, own.isoformat(), info["service_from"], info["service_to"],
             "Its trips are missing from this answer." if not added
             else "Only its trips from the night before, running after midnight, are used." if night == added
             else "Only its trips from the next day, after midnight, are used." if night == 0
             else "Only its trips from the night before and the next day that fall in this window are used."))
-    if not act[day] and not added:
+    if only is None and not act[own] and not added:
         net.idle_stops[label] = net.feed_stops[label]
-    if wrapped_n:
+    if wrapped_n and only is None:
         net.warnings.append("%s: %d trips had times that ran backwards past midnight (00:06 written for 24:06) and "
                             "were read as after midnight; check them with the operator." % (label, wrapped_n))
-    if bad_order:
+    if bad_order and only is None:
         net.warnings.append("%s: %d trips with times running backwards were skipped." % (label, bad_order))
     if provenance is not None:
         info["assumed_on_date"] = any(net.trips[ti][0] == label for ti in net.assumed_trips)
@@ -3641,7 +3880,8 @@ def plan(args):
         raise SystemExit(msg)
 
     # ---- time zone: region file first, else the first feed's agency_timezone that names a place (not UTC)
-    bad_urls = {}   # url -> error, so a failing download is not repeated in this run
+    bad_urls, got_urls = {}, {}   # url -> error, url -> file: no download is repeated in this run
+    refetch = any(s == "ok" for s in net_status.values())   # offline: a cached file is all there is
     if not tzname:
         utc_like = None
         for fid, url in [(f[0], f[2][0]) for f in feeds] + [(h["id"], h["urls"][0]) for h in promo]:
@@ -3671,6 +3911,9 @@ def plan(args):
         deadline = None
         depart = parse_when(args.depart, tzname, region, warnings)
     day = depart.date()
+    # the day the timetables must cover. An arrive-by window can start the evening before; a deadline in the small
+    # hours belongs to that evening
+    own = max(day, (deadline - dt.timedelta(hours=4)).date()) if arrive_by else day
     t0 = depart.hour * 3600 + depart.minute * 60
     t_end = t0 + int(args.max_hours * 3600)
     now_local, _ = local_now(tzname, region)
@@ -3703,14 +3946,26 @@ def plan(args):
     def load_one(fid, label, urls, opts=None):
         opts = opts or {}
         try:
-            path = choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls)
+            path = choose_feed_file(fid, label, urls, own, near, args, warnings, bad_urls, got_urls, refetch)
             if path is None:
                 skipped_far.append(label)
                 log("skipping %s: no stops near the origin or destination" % label)
                 return False
             t = time.time()
-            load_feed(net, fid, label, path, day, t0, t_end, opts.get("holidays"), tzname, region,
-                      opts.get("exclude_routes"), opts.get("board_buffer_s", 0), opts.get("provenance"))
+
+            def load(file, only=None):
+                return load_feed(net, fid, label, file, day, t0, t_end, opts.get("holidays"), tzname, region,
+                                 opts.get("exclude_routes"), opts.get("board_buffer_s", 0), opts.get("provenance"),
+                                 own, only)
+            info = load(path)
+            if info["service_from"] and not opts.get("provenance"):   # a hand-entered timetable has no other copy
+                span = [dt.date.fromisoformat(info[k]) for k in ("service_from", "service_to")]
+                days, needed = (missing_days(span, net.run_reach[label], day, own, since, t_end, opts.get("holidays"))
+                                for since in (t0, max(t0, t_end - 3 * 3600) if arrive_by else t0))
+                # a day is worth a warning when its runs are still on the road shortly before the deadline, and the
+                # NO-service warning has not said it all
+                fill_missing_days(net, fid, label, urls, days, [] if _outside(span, own) else needed, span, near,
+                                  args, bad_urls, got_urls, refetch, load)
             loaded.append(label)
             lic = (opts.get("license") or "").strip()
             if re.match(r"https?://", lic, re.I):   # a web page only, printed like a feed URL
@@ -4514,7 +4769,7 @@ def plan(args):
         idle = [lbl for lbl, pts in net.idle_stops.items()
                 if any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for a, b in pts)]
         warnings.append("the stops near the origin have no service on %s (%s), so the transit-only baseline is "
-                        "missing; the ride options below start from hubs that do run." % (day.isoformat(),
+                        "missing; the ride options below start from hubs that do run." % (own.isoformat(),
                                                                                           ", ".join(idle)))
     elif any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for pts in net.feed_stops.values() for a, b in pts):
         n_near = sum(1 for pts in net.feed_stops.values() for a, b in pts
@@ -4904,7 +5159,7 @@ def plan(args):
     for label in assumed_feeds:
         note = net.assumed_notes.get(label)
         warnings.append("%s: the times used on %s are assumed%s, not from a published timetable. Confirm them on "
-                        "the operator's site before relying on them." % (label, day.isoformat(),
+                        "the operator's site before relying on them." % (label, own.isoformat(),
                                                                          " (%s)" % note if note else ""))
     for label, check in checks:
         warnings.append("%s: %s before relying on this leg." % (label, check))
@@ -5561,8 +5816,9 @@ def build_parser():
     ap.add_argument("--region", default="auto", help="region file id in references/regions, 'auto' or 'none'")
     ap.add_argument("--feed", action="append", help="extra GTFS feed: id=URL, a URL or a local zip path (repeatable)")
     ap.add_argument("--no-discover", action="store_true", help="do not auto-discover feeds when no region file fits")
-    ap.add_argument("--radius-km", type=_num_arg(0, MAX_ARG_M / 1000, lo_open=True), help="max ride distance to a hub (default 70%% "
-                    "of the trip, at most 40 km; rail stations count up to 1.3 times that)")
+    ap.add_argument("--radius-km", type=_num_arg(0, MAX_ARG_M / 1000, lo_open=True),
+                    help="max ride distance to a hub (default 70%% of the trip, "
+                    "at most 40 km; rail stations count up to 1.3 times that)")
     ap.add_argument("--dest-walk-m", type=meters, default=1500, help="max walk from last stop to destination")
     ap.add_argument("--origin-walk-m", type=meters, default=1200, help="max walk to a stop for the transit-only "
                     "baseline")
@@ -5591,8 +5847,9 @@ def build_parser():
     ap.add_argument("--traffic-factor", type=_num_arg(0, 100, lo_open=True), help="multiplier on OSRM free-flow "
                     "times (default by time of day and area: typical traffic for a ride, the planning allowance for "
                     "--access car)")
-    ap.add_argument("--min-saving", type=_num_arg(), help="hide hubs whose ride + fare (car mode: the drive) saves less "
-                    "than this vs going all the way (default 20%% of the full ride; 0 for --access car; in ride mode "
+    ap.add_argument("--min-saving", type=_num_arg(),
+                    help="hide hubs whose ride + fare (car mode: the drive) saves less than this "
+                    "vs going all the way (default 20%% of the full ride; 0 for --access car; in ride mode "
                     "at 0 or below, a dearer hub shows only if faster)")
     ap.add_argument("--crosscheck", action="store_true", help="also ask the Transitous router (transit only "
                     "from the origin, and from each of the top hubs) as a second opinion")

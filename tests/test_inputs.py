@@ -128,7 +128,8 @@ class NumberOptions(unittest.TestCase):
     def test_useful_values_still_pass(self):   # guard
         good = {"--dest-walk-m": "0", "--origin-walk-m": "5000", "--min-change-min": "0", "--safety-min": "0",
                 "--min-gain-min": "-15", "--max-hours": "36", "--traffic-factor": "0.8", "--min-saving": "-5",
-                "--top": "0", "--max-age-hours": "0", "--car-cost-per-km": "0", "--park-min": "0", "--stay-hours": "9.5",
+                "--top": "0", "--max-age-hours": "0", "--car-cost-per-km": "0", "--park-min": "0",
+                "--stay-hours": "9.5",
                 "--radius-km": "40"}
         for flag, v in good.items():
             with self.subTest(flag=flag):
@@ -257,7 +258,8 @@ class OutsideTextStaysInItsLine(unittest.TestCase):
         args = argparse.Namespace(origin="43.5,-79.8", dest=None, radius_km=10, refresh=False, json=False)
         out = io.StringIO()
         with mock.patch.object(th, "load_catalog", return_value=[row]), redirect_stdout(out), \
-                mock.patch.object(th, "reverse_place_info", return_value={"names": set(), "country": "CA", "state": None}):
+                mock.patch.object(th, "reverse_place_info",
+                                  return_value={"names": set(), "country": "CA", "state": None}):
             th.discover(args)
         self.assertIn(CLEAN, out.getvalue())
         self.no_forged_line(out.getvalue())

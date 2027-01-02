@@ -534,6 +534,67 @@ class LastRideBeforeADeadline(unittest.TestCase):
             self.assertTrue(res["finish_with_ride"] or warned(res, "misses the deadline"))
 
 
+# ----------------------------------------------------------------- as good and with fewer changes: that one
+class FewerVehicles(unittest.TestCase):
+    """Two plans within three minutes and about the same cost: the one with fewer changes is listed first."""
+    DEST = 43.6000
+    WEST, EAST = (43.4000, LON - 0.0300), (43.4000, LON + 0.0300)              # two hubs, the same ride from home
+
+    @staticmethod
+    def names(hubs):
+        return [h for h in hubs if h != "Mid"]                                 # the stop to change at: sooner, dearer
+
+    def hubs(self, direct_arrives, when=depart("09:40"), west=WEST):
+        p = feed({"West": west, "East": self.EAST, "Mid": 43.5000, "Door St": 43.5990},
+                 [("W", [("West", "10:20"), ("Door St", direct_arrives)]),
+                  ("E1", [("East", "10:20"), ("Mid", "10:40")]), ("E2", [("Mid", "10:50"), ("Door St", "11:10")])])
+        res = run(p, HOME, self.DEST, *when, "--traffic-factor", "1.0")
+        return self.names(o["hub"] for o in res["pareto"]), self.names(o["hub"] for o in res["others"])
+
+    def test_best_trade_offs(self):
+        self.assertEqual(self.hubs("11:12"), (["West"], ["East"]))
+
+    def test_with_a_deadline(self):
+        # West leaves two minutes before East: as good, and no change on the way
+        p = feed({"West": self.WEST, "East": self.EAST, "Mid": 43.5000, "Door St": 43.5990},
+                 [("W", [("West", "10:18"), ("Door St", "11:08")]),
+                  ("E1", [("East", "10:20"), ("Mid", "10:40")]), ("E2", [("Mid", "10:50"), ("Door St", "11:08")])])
+        res = run(p, HOME, self.DEST, *arrive_by("11:30"), "--traffic-factor", "1.0")
+        self.assertEqual(self.names(o["hub"] for o in res["pareto"]), ["West"])
+
+    def test_guard_more_than_three_minutes_is_worth_a_change(self):
+        self.assertEqual(self.hubs("11:14")[0], ["East"])
+
+    def test_guard_a_clearly_dearer_ride_is_not_as_good(self):
+        self.assertEqual(self.hubs("11:12", west=(43.4300, LON - 0.0300))[0], ["East"])
+
+    def test_the_hubs_after_the_best_ones(self):
+        # one coach calls at First St, Cross St and Last St. From First St, changing at Cross St gains two minutes;
+        # from Last St the same coach goes to the door, for about the same ride
+        p = feed({"Best": (43.3900, LON - 0.0400), "First St": 43.4000, "Cross St": (43.4060, LON + 0.1000),
+                  "Last St": 43.4120, "Door St": 43.5990},
+                 [("B", [("Best", "10:10"), ("Door St", "11:00")]),
+                  ("Q", [("Cross St", "10:35"), ("Door St", "11:18")]),
+                  ("V", [("First St", "10:20"), ("Cross St", "10:30"), ("Last St", "10:42"), ("Door St", "11:20")])])
+        res = run(p, HOME, self.DEST, *depart("09:30"), "--traffic-factor", "1.0")
+        self.assertEqual([o["hub"] for o in res["pareto"]], ["Best"])
+        others = [o["hub"] for o in res["others"]]
+        self.assertIn("Last St", others)
+        self.assertNotIn("First St", others)
+
+    def finish(self, direct_arrives):
+        p = feed({"Start": 43.3010, "Mid": 43.8000, "Left": (43.9500, LON - 0.0300), "Right": (43.9500, LON + 0.0300)},
+                 [("D", [("Start", "10:10"), ("Left", direct_arrives)]),
+                  ("R1", [("Start", "10:10"), ("Mid", "10:50")]), ("R2", [("Mid", "11:00"), ("Right", "11:20")])])
+        return self.names(from_stops(run(p, HOME, 44.0000, *depart("10:00"), "--traffic-factor", "1.0")))
+
+    def test_plans_that_end_with_a_ride(self):
+        self.assertEqual(self.finish("11:22"), ["Left"])
+
+    def test_guard_plans_that_end_with_a_ride(self):
+        self.assertEqual(self.finish("11:24"), ["Right"])
+
+
 # ------------------------------------------------------------------------------------ the lines around the plans
 class WhyNoPlanEndsWithARide(unittest.TestCase):
     """Nothing listed: the warning says whether the price, the time gained or the timetable is the reason."""

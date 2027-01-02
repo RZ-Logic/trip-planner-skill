@@ -75,6 +75,7 @@ TRAFFIC_AREA_REGIONS = ("ontario", "gtha")   # region files inside the areas ref
 FINAL_RIDE_DROP_POINTS = 5   # stops near the destination tried as the place to switch to a ride
 FINAL_RIDE_WALK_M = 600      # a final ride can be picked up this far from where you get off
 LONG_HOP_M = 10000           # a vehicle covering this much between two stops is a coach or train
+SAME_TIME_S = 180            # two options this close in time and equal in cost: the one with fewer vehicles is listed
 STATION_RADIUS_FACTOR = 1.3  # rail stations count as hubs this much past the ride radius
 REGION_STALE_DAYS = 183      # ontario.md: re-check seasons, holidays and fares when a region file is over six months old
 
@@ -3764,6 +3765,18 @@ def tolerant_front(items, time, cost, step):
     return kept
 
 
+def vehicles(o):
+    """How many buses, trains and trams an option uses."""
+    return sum(1 for lg in o["legs"] if lg["type"] == "ride")
+
+
+def simplest(o, pool, time, cost, step):
+    """o, or the option of `pool` with fewer vehicles that comes within SAME_TIME_S of it at the same cost (within
+    `step`): a change less is worth more than a minute or a few cents."""
+    return min((x for x in pool if vehicles(x) < vehicles(o) and abs(time(x) - time(o)) <= SAME_TIME_S
+                and abs(cost(x) - cost(o)) <= step), key=lambda x: (vehicles(x), cost(x), time(x)), default=o)
+
+
 def check_when_text(flag, text):
     """Stop with a format hint (not a traceback) when a --depart or --arrive-by value cannot be read."""
     if text in (None, "", "now"):
@@ -5036,6 +5049,7 @@ def plan(args):
     # 1 currency unit) count as equal, so a few cents never beat a much better time. Car mode: car + fare.
     step = max(1.0, 0.05 * ride_all["cost"])
     pareto = tolerant_front(sorted(useful, key=rank), front_time, cost_of, step)
+    pareto = list({id(o): o for o in (simplest(o, useful, front_time, cost_of, step) for o in pareto)}.values())
     pareto.sort(key=rank)
     keys = {id(o) for o in pareto}
     keep_rt = None   # car mode: id of the hub cheapest there and back when the one-way front leaves it out
@@ -5062,24 +5076,38 @@ def plan(args):
         firsts[first] = min(firsts.get(first, INF), cost_of(o))
         lasts[last] = min(lasts.get(last, INF), cost_of(o))
 
+    def repeats(o):
+        first, last = ride_keys(o)
+        return cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step
+
+    def room():
+        return len([r for r in runners if id(r) != keep_rt]) < max(0, args.top - len(pareto))
+
     for o in pareto:
         listed(o)
     runners, same_vehicle, past_top = [], 0, 0   # the last two: hubs left out without another warning
     for o in sorted(useful, key=rank):
         if id(o) in keys:
             continue
-        first, last = ride_keys(o)
         if id(o) == keep_rt:   # the round-trip keep: exempt from the same-vehicle rule and --top
             runners.append(o)
             continue
-        if cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step:
+        if room() and not repeats(o):   # an equal with fewer vehicles goes first, and can make o a repeat
+            x = simplest(o, [x for x in useful if id(x) not in keys and id(x) != keep_rt and not repeats(x)],
+                         front_time, cost_of, step)
+            if x is not o:
+                listed(x)
+                runners.append(x)
+                keys.add(id(x))
+        if repeats(o):
             same_vehicle += 1
-            continue
-        if len([r for r in runners if id(r) != keep_rt]) >= max(0, args.top - len(pareto)):
+        elif not room():
             past_top += 1
-            continue
-        listed(o)
-        runners.append(o)
+        else:
+            listed(o)
+            runners.append(o)
+            keys.add(id(o))
+    runners.sort(key=rank)
 
     # ---- finish with a ride: transit to a stop short of the destination, then a ride for the rest.
     # One scan per drop-off point keeps it cost-aware: a single scan would always pick the earliest
@@ -5158,8 +5186,9 @@ def plan(args):
             ok = [m for m in cands if cost(m) <= limit
                   and not any(t <= m["time"] and c <= cost(m) for t, c in at_door)]
             # equal cost within the same step as the main list; ties: the later one
-            return tolerant_front(sorted(ok, key=lambda m: -(m["res"][0] if arrive_by else m["res"][2])),
-                                  lambda m: m["time"], cost, step)
+            front = tolerant_front(sorted(ok, key=lambda m: -(m["res"][0] if arrive_by else m["res"][2])),
+                                   lambda m: m["time"], cost, step)
+            return list({id(m): m for m in (simplest(m, ok, lambda m: m["time"], cost, step) for m in front)}.values())
 
         front = sorted(front_of(total), key=lambda m: m["time"])
         k = max(2, args.top // 2)

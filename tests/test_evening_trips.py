@@ -582,6 +582,15 @@ class FewerVehicles(unittest.TestCase):
         self.assertIn("Last St", others)
         self.assertNotIn("First St", others)
 
+    def test_not_for_one_that_a_cheaper_hub_beats(self):
+        # the direct bus calls at Near St first: the same arrival for a much shorter ride, so West is no swap for East
+        p = feed({"Near St": (43.3300, LON - 0.0300), "West": self.WEST, "East": self.EAST, "Mid": 43.5000,
+                  "Door St": 43.5990},
+                 [("W", [("Near St", "10:10"), ("West", "10:20"), ("Door St", "11:12")]),
+                  ("E1", [("East", "10:20"), ("Mid", "10:40")]), ("E2", [("Mid", "10:50"), ("Door St", "11:10")])])
+        res = run(p, HOME, self.DEST, *depart("09:40"), "--traffic-factor", "1.0")
+        self.assertEqual(self.names(o["hub"] for o in res["pareto"]), ["East", "Near St"])
+
     def finish(self, direct_arrives):
         p = feed({"Start": 43.3010, "Mid": 43.8000, "Left": (43.9500, LON - 0.0300), "Right": (43.9500, LON + 0.0300)},
                  [("D", [("Start", "10:10"), ("Left", direct_arrives)]),

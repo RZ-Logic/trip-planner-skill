@@ -363,7 +363,7 @@ class RankingCountsTheFare(unittest.TestCase):
             txt = run(plan_args(p, "--min-saving", "0", "--all"), as_json=False)
         line = next(ln for ln in txt.splitlines() if ln.startswith("  Hub H  book by"))
         self.assertIn("transit fare 4.00", line)                                           # was absent
-        self.assertIn("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier)", txt)
+        self.assertIn("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier;", txt)
 
     def test_unknown_fare_counts_as_the_dearest_known_fare(self):
         # route S has no fare rule: its fare is unknown, so Hub U ranks as if it cost route T's 20.00, the dearest

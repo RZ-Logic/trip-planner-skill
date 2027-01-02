@@ -3810,6 +3810,19 @@ def simplest(o, pool, time, cost, step):
                 and abs(cost(x) - cost(o)) <= step), key=lambda x: (vehicles(x), cost(x), time(x)), default=o)
 
 
+def simplest_front(front, pool, time, cost, step):
+    """The cost-time front with each option swapped for its `simplest` equal. A swap is undone when another option
+    listed then beats it outright: as soon, for less and with no more vehicles."""
+    out = [simplest(o, pool, time, cost, step) for o in front]
+    while True:
+        undo = [i for i, x in enumerate(out) if x is not front[i] and any(
+            y is not x and time(y) <= time(x) and cost(y) < cost(x) and vehicles(y) <= vehicles(x) for y in out)]
+        if not undo:
+            return list({id(o): o for o in out}.values())
+        for i in undo:
+            out[i] = front[i]
+
+
 def check_when_text(flag, text):
     """Stop with a format hint (not a traceback) when a --depart or --arrive-by value cannot be read."""
     if text in (None, "", "now"):
@@ -4505,7 +4518,8 @@ def plan(args):
         names = ["%s (%.1f km from the %s)" % (n, m / 1000.0, end) for n, (m, end)
                  in sorted(left.items(), key=lambda x: x[1])]
         warnings.append("stops across the border were left out: %s%s. A ride or a walk there would cross it, which "
-                        "this plan cannot price or time." % (", ".join(names[:3]), ", ..." if names[3:] else ""))
+                        "this plan cannot price or time."
+                        % (", ".join(names[:3]), " and %d more" % len(names[3:]) if names[3:] else ""))
 
     # ---- candidate hubs: every served stop within ride radius, clustered
     cand = []
@@ -5098,8 +5112,8 @@ def plan(args):
     # Pareto front on (ride + fare, time). Costs within one step (about 5% of the full ride, at least
     # 1 currency unit) count as equal, so a few cents never beat a much better time. Car mode: car + fare.
     step = max(1.0, 0.05 * ride_all["cost"])
-    pareto = tolerant_front(sorted(useful, key=rank), front_time, cost_of, step)
-    pareto = list({id(o): o for o in (simplest(o, useful, front_time, cost_of, step) for o in pareto)}.values())
+    pareto = simplest_front(tolerant_front(sorted(useful, key=rank), front_time, cost_of, step), useful, front_time,
+                            cost_of, step)
     pareto.sort(key=rank)
     keys = {id(o) for o in pareto}
     keep_rt = None   # car mode: id of the hub cheapest there and back when the one-way front leaves it out
@@ -5238,7 +5252,7 @@ def plan(args):
             # equal cost within the same step as the main list; ties: the later one
             front = tolerant_front(sorted(ok, key=lambda m: -(m["res"][0] if arrive_by else m["res"][2])),
                                    lambda m: m["time"], cost, step)
-            return list({id(m): m for m in (simplest(m, ok, lambda m: m["time"], cost, step) for m in front)}.values())
+            return simplest_front(front, ok, lambda m: m["time"], cost, step)
 
         front = sorted(front_of(total), key=lambda m: m["time"])
         k = max(2, args.top // 2)
@@ -5972,10 +5986,12 @@ def render(res):
 
     if by:
         block("BEST TRADE-OFFS (arrive by %s with %d min spare; no other hub is both cheaper, fare included, and lets "
-              "you leave later)" % (fmt_t(res["deadline"]), res["safety_min"]), res["pareto"])
+              "you leave later; near ties go to fewer vehicles)" % (fmt_t(res["deadline"]), res["safety_min"]),
+              res["pareto"])
         block("OTHER HUBS (latest departures, one per vehicle)", res["others"])
     else:
-        block("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier)", res["pareto"])
+        block("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier; near ties go to fewer "
+              "vehicles)", res["pareto"])
         block("OTHER HUBS (next fastest, one per vehicle)", res["others"])
     hid = res.get("hidden_hubs") or {}
     if hid.get("same_vehicle") or hid.get("past_top"):

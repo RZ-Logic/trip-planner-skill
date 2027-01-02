@@ -114,6 +114,10 @@ class Downloads(unittest.TestCase):
         """Make the cached file of URL that old; the day it then says it was downloaded."""
         return dt.date.fromtimestamp(os.path.getmtime(self.cached(age_h=hours_old))).isoformat()
 
+    def empty_cache(self):
+        for name in os.listdir(self.cache):
+            os.remove(os.path.join(self.cache, name))
+
     def prev(self, url=URL):
         return th._feed_cache_path("t", url)[:-4] + ".prev.zip"
 
@@ -221,6 +225,17 @@ class SameClockOnTheDay(unittest.TestCase):
                     self.assertTrue(th.same_clock("America/New_York", t, dt.date(2027, 7, 1)))
                     self.assertFalse(th.same_clock("America/Vancouver", "America/Los_Angeles", dt.date(2026, 12, 15)))
 
+    def test_two_feeds_of_one_trip(self):
+        # in winter Winnipeg and Toronto show the same time: no warning about two clocks (in October the Winnipeg
+        # file is moved to Toronto time, so there is none either)
+        ps = [daily("20260901", "20261231", extra={"agency.txt": "agency_id,agency_name,agency_url,agency_timezone\n"
+                                                                 "T,T,http://x,%s\n" % z})
+              for z in ("America/Toronto", "America/Winnipeg")]
+        for day in ("2026-10-15", "2026-12-15"):
+            res = run(ENDS + ["--feed", "a=" + ps[0], "--feed", "b=" + ps[1], "--depart", day + " 09:45"] + BASE)
+            self.assertFalse([w for w in res["warnings"] if "different time zones" in w], res["warnings"])
+            self.assertEqual(len(res["feeds"]), 2)
+
     def test_an_unknown_zone_never_matches(self):   # the computer's own clock says nothing about a zone
         with mock.patch.object(th, "_zoneinfo", return_value=None):
             self.assertFalse(th.same_clock("America/Nowhere", "America/Elsewhere", dt.date(2026, 12, 15)))
@@ -290,6 +305,20 @@ class PreviousCopy(Downloads):
             self.download(page)
         self.assertEqual(body(self.prev()), body(now))   # tomorrow matters before the 20th
         self.assertEqual(len(os.listdir(self.cache)), 2)
+
+    def test_a_copy_that_fills_an_earlier_day_replaces_one_that_does_not(self):
+        now = daily(*OLD)
+        for page in (daily("20261018", "20261031"), now, daily("20261101", "20261231")):
+            self.download(page)
+        self.assertEqual(body(self.prev()), body(now))
+
+    def test_of_two_that_fill_the_same_day_the_newer_one_stays(self):
+        corrected = daily("20261012", "20261031")
+        for page in (daily(*OLD), daily(*NEW), corrected):
+            self.download(page)   # on the 12th the first file is kept: the corrected one lacks last night
+        with mock.patch.object(th, "utc_now", return_value=dt.datetime(2026, 10, 14, 16)):
+            self.download(daily(*NEW))
+        self.assertEqual(body(self.prev()), body(corrected))
 
     def test_a_newer_copy_of_the_same_days_replaces_an_older_one(self):
         first, fixed = daily(*OLD), daily(*OLD, extra={"feed_info.txt": "feed_version\n2\n"})
@@ -423,8 +452,7 @@ class FetchedAgain(Downloads):
     def test_a_file_that_ended_is_renewed(self):
         for age, asked in ((40, 1), (2, 1), (0.5, 0)):
             with self.subTest(age=age):
-                for name in os.listdir(self.cache):
-                    os.remove(os.path.join(self.cache, name))
+                self.empty_cache()
                 self.download(daily(*OLD))
                 self.cached(age_h=age)
                 self.web.pages[URL], self.web.asked[:] = daily(*NEW), []
@@ -477,6 +505,21 @@ class FetchedAgain(Downloads):
         self.assertEqual(len(w), 1, w)
         self.assertIn("404", w[0])
         self.assertIn(URL, w[0])
+
+    def test_a_failed_second_download_is_not_repeated(self):
+        self.download(daily(*OLD, ("d1", "23:50:00", "24:20:00")))
+        self.cached(age_h=40)
+        self.web.pages[URL], self.web.asked[:] = None, []
+        res = self.plan(["--depart", "2026-10-17 23:30", "--max-hours", "30"])   # two days past the last one
+        self.assertEqual(self.web.asked, [URL])
+        self.assertEqual(len([w for w in res["warnings"] if "could not be refreshed" in w]), 1, res["warnings"])
+
+    def test_the_night_before_the_first_day_costs_no_download(self):   # guard: no newer file reaches back
+        self.download(daily(*NEW, ("e1", "01:30:00", "02:00:00")))
+        self.cached(age_h=40)
+        self.web.asked[:] = []
+        self.plan(["--depart", "2026-10-18 00:10"])
+        self.assertEqual(self.web.asked, [])
 
     def test_a_local_file_is_read_as_it_is(self):   # guard
         p = daily(*OLD)
@@ -725,10 +768,12 @@ class DaysOnTheRoad(unittest.TestCase):
         self.assertEqual(self.load(dt.date(2026, 10, 20), extra=utc), [])
         p = feed([("1", "FR", "c1", "C")], self.TIMES, stops=self.FAR, extra=utc,
                  calendar=[("FR", 0, 0, 0, 0, 1, 0, 0, "20260101", "20271231")])
-        for day, at in ((dt.date(2026, 10, 20), hms(4, 0)), (dt.date(2026, 11, 24), hms(3, 0))):
+        # the train of 30 October is on the road when the clocks go back on 1 November
+        for day, at in ((dt.date(2026, 10, 20), hms(4, 0)), (dt.date(2026, 11, 24), hms(3, 0)),
+                        (dt.date(2026, 11, 3), hms(3, 0))):
             net = th.Network()
             th.load_feed(net, "via", "VIA", p, day, hms(2, 0), hms(8, 0), local_tz="America/Toronto")
-            self.assertEqual([c[0] for c in net.conns], [at])
+            self.assertEqual([c[:2] for c in net.conns], [(at, at + hms(6, 29))])
 
     def test_a_local_file_is_not_read_twice(self):   # guard for the time a large city file takes
         near = [("V", "West end", 43.40, -79.90), ("A", "Middle", 43.50, -79.80), ("C", "East end", 43.60, -79.40),
@@ -751,7 +796,8 @@ class ArriveByDay(Downloads):
     SAT_ONLY = [("SA", 0, 0, 0, 0, 0, 1, 0, "20261024", "20261231")]   # the season starts that Saturday
     FRI_ONLY = [("SA", 0, 0, 0, 0, 1, 0, 0, "20260901", "20261231")]
 
-    def go(self, calendar, by, *times, **kw):
+    def go(self, calendar, by, *times):
+        self.empty_cache()
         rows = []
         for n, (dep, arr) in enumerate(times):
             rows += [("t%d" % n, dep, dep, "A", 1, 0, 0), ("t%d" % n, arr, arr, "C", 2, 0, 0)]
@@ -776,8 +822,10 @@ class ArriveByDay(Downloads):
         self.assertFalse([x for x in w if "2026-10-23" in x], w)
 
     def test_a_deadline_after_midnight_belongs_to_the_evening(self):   # guard
-        w = self.go(self.FRI_ONLY, "2026-10-24 01:30", ("23:00:00", "23:30:00"))
-        self.assertFalse([x for x in w if "NO service" in x], w)
+        last = [("SA", 0, 0, 0, 0, 1, 0, 0, "20260901", "20261023")]   # also on the last evening of a file
+        for calendar in (self.FRI_ONLY, last):
+            w = self.go(calendar, "2026-10-24 01:30", ("23:00:00", "23:30:00"))
+            self.assertFalse([x for x in w if "NO service" in x], w)
 
     def test_the_file_of_that_day_is_chosen(self):
         self.web.pages.update({URL: daily(*OLD), MIRROR: daily(*NEW)})

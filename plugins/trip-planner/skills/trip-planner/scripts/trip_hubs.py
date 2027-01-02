@@ -1437,8 +1437,6 @@ def keep_previous(path, new):
         if not os.path.exists(path) or filecmp.cmp(path, new, shallow=False):
             return
         shutil.copy2(path, snap)   # judge a copy (with its date): another run may replace the file at any moment
-        if filecmp.cmp(snap, new, shallow=False):
-            return
         lost = _first_day_lost(snap, new)
         if lost is None:
             return

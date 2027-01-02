@@ -331,6 +331,8 @@ class PaymentNotTaken(unittest.TestCase):
     def test_a_long_note_is_cut_at_a_whole_clause(self):
         for note, want in (("One way 15 (child 10; senior 10); exact cash or tickets; " + "booking needed " * 12,
                             "One way 15 (child 10; senior 10); exact cash or tickets"),
+                           ("One way 15, exact cash. Sold online (adult 15; child 10, " + "booking needed " * 12,
+                            "One way 15, exact cash"),
                            ("word " * 60, ("word " * 24).strip() + "...")):
             txt = self.fare({"card": None, "cash": 3.0, "currency": "CAD", "note": note})[2]
             self.assertIn("listed: %s)" % want, txt)

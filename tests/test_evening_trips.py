@@ -97,6 +97,192 @@ def note(text):
     return next((ln for ln in text.splitlines() if ln.startswith("NOTE  no ")), None)
 
 
+# ------------------------------------------------------------------------- evening trips: the local bus has stopped
+TOWN = {"Start": 43.3010, "Junction": 43.5000, "Door St": 43.5290}   # Junction: 3.3 km short of the door
+COACHES = [("C", [("Start", "22:15"), ("Junction", "22:45")]), ("C", [("Start", "23:15"), ("Junction", "23:45")])]
+LAST_LOCAL = ("L", [("Junction", "22:05"), ("Door St", "22:12")])     # nobody who leaves at 22:00 can be on it
+
+
+class LocalBusesHaveStopped(unittest.TestCase):
+    """A stop near the door whose last bus is gone before anybody can be on it is no way to reach the door."""
+
+    def test_the_last_part_by_ride_is_offered_without_asking(self):
+        res = run(feed(TOWN, COACHES + [LAST_LOCAL]), HOME, DOOR, *depart("22:00"))
+        self.assertIsNone(res["transit_only"])
+        self.assertEqual(from_stops(res)[:1], ["Junction"])
+        o = res["finish_with_ride"][0]
+        self.assertTrue(hms(22, 45) < o["arrive"] < hms(23, 15), th.fmt_t(o["arrive"]))
+        self.assertLess(o["total_ride_cost"], 0.4 * res["ride_all"]["cost"])
+
+    def test_the_same_with_a_deadline(self):
+        res = run(feed(TOWN, COACHES + [LAST_LOCAL]), HOME, DOOR, *arrive_by("23:30"), "--max-hours", "1.5")
+        self.assertIsNone(res["transit_only"])
+        self.assertEqual(from_stops(res)[:1], ["Junction"])
+        self.assertLessEqual(res["finish_with_ride"][0]["arrive"], hms(23, 27))
+
+    def test_a_connection_that_leaves_before_anybody_can_be_at_the_stop(self):
+        # the :02 coach would catch the last local at :25, but the walk to it and the spare minutes end at :05
+        for h, when in ((22, depart("22:00")), (12, arrive_by("13:30", "2026-10-12"))):   # the clock says 12:00 then
+            buses = [("C", [("Start", "%d:02" % h), ("Junction", "%d:20" % h)]),
+                     ("C", [("Start", "%d:15" % h), ("Junction", "%d:45" % h)]),
+                     ("L", [("Junction", "%d:25" % h), ("Door St", "%d:32" % h)])]
+            res = run(feed(TOWN, buses), HOME, DOOR, *when)
+            self.assertIsNone(res["transit_only"])
+            self.assertEqual([th.fmt_t(o["board"]) for o in res["finish_with_ride"]], ["%d:15" % h])
+
+    def test_a_hub_that_costs_nearly_the_whole_ride_does_not_count_as_a_way_to_the_door(self):
+        # a bus to the door leaves a stop 18 km out at 23:10: the ride there saves too little to be listed
+        late = ("N", [("Far side", "23:10"), ("Door St", "23:25")])
+        res = run(feed(dict(TOWN, **{"Far side": 43.4700}), COACHES + [LAST_LOCAL, late]), HOME, DOOR,
+                  *depart("22:00"))
+        self.assertEqual(res["pareto"], [])
+        self.assertEqual(from_stops(res)[:1], ["Junction"])
+        # the same from a stop close by whose bus costs 32: about 44 of the 48 for riding all the way
+        late = ("N", [("Near side", "23:10"), ("Door St", "23:40")])
+        res = run(feed(dict(TOWN, **{"Near side": 43.3300}), COACHES + [LAST_LOCAL, late],
+                       {"C": 5.0, "N": 32.0}), HOME, DOOR, *depart("22:00"))
+        self.assertEqual(res["pareto"], [])
+        self.assertEqual(from_stops(res)[:1], ["Junction"])
+
+    def test_when_no_hub_is_cheap_enough_after_all_the_option_is_named(self):
+        # two late buses to the door: one costs 30, so it saves too little; the other's fare is unknown, so it counts
+        # as 30 as well. Before the fares are compared, that one looks like a plan to the door
+        stops = {"One": (43.3300, LON - 0.0300), "Two": (43.3300, LON + 0.0300), "Door St": 43.5290}
+        buses = [("N", [("One", "23:10"), ("Door St", "23:40")]), ("M", [("Two", "23:12"), ("Door St", "23:44")])]
+        res = run(feed(stops, buses, {"N": 30.0}), HOME, DOOR, *depart("22:00"))
+        self.assertEqual((res["pareto"], res["others"], res["transit_only"]), ([], [], None))
+        self.assertIsNotNone(warned(res, "--final-ride on"))
+        res = run(feed(stops, buses, {"N": 30.0}), HOME, DOOR, *depart("22:00"), "--final-ride", "off")
+        self.assertIsNone(warned(res, "--final-ride on"))
+
+    def test_the_warning_points_to_the_plans_that_work(self):
+        res = run(feed(TOWN, COACHES + [LAST_LOCAL]), HOME, DOOR, *depart("22:00"))
+        w = warned(res, "Transit only does not work at this hour")
+        self.assertIn("FINISH WITH A RIDE", w)
+        self.assertNotIn("--max-hours", w)
+        self.assertIsNone(warned(res, "no hub within"))
+
+    def test_guard_off_means_off(self):
+        res = run(feed(TOWN, COACHES + [LAST_LOCAL]), HOME, DOOR, *depart("22:00"), "--final-ride", "off")
+        self.assertEqual(res["finish_with_ride"], [])
+        self.assertIsNone(res["finish_info"])
+        self.assertIn("--max-hours", warned(res, "Transit only does not work at this hour"))
+
+    def test_guard_a_trip_with_a_bus_to_the_door_is_planned_once_and_stays_quiet(self):
+        through = [("C", [("Start", "%02d:15" % h), ("Junction", "%02d:45" % h), ("Door St", "%02d:52" % h)])
+                   for h in (21, 22, 23)]
+        for when in (depart("22:00"), arrive_by("23:30")):
+            with mock.patch.object(th, "ProfileScan", side_effect=th.ProfileScan) as scans, \
+                    mock.patch.object(th, "load_feed", side_effect=th.load_feed) as loads:
+                res = run(feed(TOWN, through), HOME, DOOR, *when)
+            self.assertEqual((scans.call_count, loads.call_count), (1, 1))
+            self.assertIsNotNone(res["transit_only"])
+            self.assertEqual((res["finish_with_ride"], res["finish_info"]), ([], None))
+            self.assertEqual([w for w in res["warnings"] if "ride" in w or "widened" in w], [])
+
+    def test_each_feed_is_loaded_once_when_the_ride_comes_on(self):
+        with mock.patch.object(th, "load_feed", side_effect=th.load_feed) as loads:
+            res = run(feed(TOWN, COACHES + [LAST_LOCAL]), HOME, DOOR, *depart("22:00"))
+        self.assertTrue(res["finish_with_ride"])
+        self.assertEqual(loads.call_count, 1)
+        self.assertEqual(len(res["warnings"]), len(set(res["warnings"])))
+
+
+class LongWalkAtTheEnd(unittest.TestCase):
+    """The walk to the door had to be stretched past --dest-walk-m: a ride for the last part is offered as well."""
+    STOPS = dict(TOWN, **{"Edge": 43.5100})   # 2.2 km from the door
+    TO_EDGE = [("C", [("Start", "%d:15" % h), ("Junction", "%d:45" % h), ("Edge", "%d:50" % h)]) for h in (22, 23)]
+
+    def test_no_stop_near_the_door(self):
+        res = run(feed(self.STOPS, self.TO_EDGE), HOME, DOOR, *depart("22:00"))
+        to = res["transit_only"]
+        self.assertGreater(to["legs"][-1]["seconds"], 25 * 60)                # the long walk, as before
+        self.assertEqual(from_stops(res), ["Junction"])                        # as cheap as from Edge, and sooner
+        self.assertLess(res["finish_with_ride"][0]["arrive"], to["arrive"] - 600)
+
+    def test_the_stop_near_the_door_has_no_bus_left(self):
+        res = run(feed(self.STOPS, self.TO_EDGE + [LAST_LOCAL]), HOME, DOOR, *depart("22:00"))
+        self.assertEqual(res["transit_only"]["legs"][-2]["to"], "Edge")        # a walk of 2.2 km: 3 km are allowed
+        self.assertIsNotNone(warned(res, "1500 m", "widened to 3000 m"))
+        self.assertEqual(from_stops(res), ["Junction"])
+
+    def test_guard_off_means_off(self):
+        res = run(feed(self.STOPS, self.TO_EDGE), HOME, DOOR, *depart("22:00"), "--final-ride", "off")
+        self.assertIsNotNone(res["transit_only"])
+        self.assertEqual((res["finish_with_ride"], res["finish_info"]), ([], None))
+
+# ------------------------------------------------------------------------------ which stops are tried to get off at
+class WhereToGetOff(unittest.TestCase):
+    """43.3 to 44.0 (about 78 km): the planner tries five stops within 25 km of the door."""
+    FAR = 44.0000
+
+    def drops(self, res):
+        return [d["name"] for d in res["finish_info"]["drop_points"]]
+
+    def test_stops_whose_last_bus_is_gone_are_not_tried(self):
+        gone = {"Gone %d" % k: 43.9880 - 0.01 * k for k in range(6)}           # 1.3 to 7 km from the door
+        stops = dict({"Start": 43.3010, "Depot": 43.8400, "Short": 43.9300}, **gone)
+        buses = [("G", [("Depot", "20:10")] + [(g, "20:%d" % (20 + k)) for k, g in enumerate(reversed(sorted(gone)))]),
+                 ("K", [("Start", "20:15"), ("Depot", "21:15"), ("Short", "21:20")])]
+        res = run(feed(stops, buses), HOME, self.FAR, *depart("20:00"))
+        self.assertEqual(sorted(self.drops(res)), ["Depot", "Short"])
+        self.assertEqual(from_stops(res), ["Short"])
+
+    def test_stops_behind_a_change_nobody_can_make_are_not_tried(self):
+        out = {"Out %d" % k: 43.9880 - 0.01 * k for k in range(6)}
+        stops = dict({"Start": 43.3010, "Depot": 43.8400, "Short": 43.9300}, **out)
+        coach = ("K", [("Start", "18:15"), ("Depot", "19:15"), ("Short", "19:25")])
+        for first in (("Depot", "19:16"), ("Depot", "19:40", 1)):              # a minute to change; nobody may board
+            buses = [coach, ("G", [("Start", "18:01"), first] + [(x, "19:%d" % (42 + k)) for k, x in enumerate(
+                reversed(sorted(out)))])]
+            res = run(feed(stops, buses), HOME, self.FAR, *depart("18:00"))
+            self.assertEqual(sorted(self.drops(res)), ["Depot", "Short"])
+
+    def test_the_stops_in_town_after_the_motorway_count(self):
+        # the coach's first stop after the motorway is 11 km out, its last one 5.6 km; a slow local serves the rest
+        slow = {"Local %d" % k: 43.9700 + 0.004 * k for k in range(5)}         # all nearer than the coach's last stop
+        stops = dict({"Start": 43.3010, "Exit": 43.9000, "Mid": 43.9250, "Town": 43.9500}, **slow)
+        buses = [("K", [("Start", "%d:15" % h), ("Exit", "%d:15" % (h + 1)), ("Mid", "%d:19" % (h + 1)),
+                        ("Town", "%d:22" % (h + 1))]) for h in (18, 19)]
+        buses += [("L", [("Exit", "21:30")] + [(x, "21:%d" % (40 + k)) for k, x in enumerate(sorted(slow))])]
+        res = run(feed(stops, buses), HOME, self.FAR, *depart("18:00"))
+        self.assertIn("Town", self.drops(res))
+        self.assertIn("Town", from_stops(res))
+        self.assertLess(min(o["arrive"] for o in res["finish_with_ride"]), hms(20, 0))
+
+    def test_guard_a_slow_tour_of_the_town_for_half_a_kilometre_does_not_count(self):
+        # the coach stops 11.6 km out, then crosses the town to one 11.1 km out, 20 minutes later; a local bus after
+        # that serves five nearer stops
+        slow = {"Local %d" % k: 43.9700 + 0.004 * k for k in range(5)}
+        stops = dict({"Start": 43.3010, "Exit": (43.9000, LON - 0.04), "Town": (43.9050, LON + 0.04)}, **slow)
+        buses = [("K", [("Start", "18:15"), ("Exit", "19:15"), ("Town", "19:35")]),
+                 ("L", [("Exit", "21:30")] + [(x, "21:%d" % (40 + k)) for k, x in enumerate(sorted(slow))])]
+        res = run(feed(stops, buses), HOME, self.FAR, *depart("18:00"))
+        self.assertIn("Exit", from_stops(res))
+
+    def test_the_line_that_comes_nearest_is_tried_even_with_one_vehicle(self):
+        # five busy coach lines stop 15 km out or more, one quiet line stops 4.4 km out, two local stops are nearer
+        stops = {"Start": 43.3010, "Quiet": 43.9600, "Local A": 43.9850, "Local B": 43.9730}
+        buses = [("Q", [("Start", "18:20"), ("Quiet", "19:25")]), ("L", [("Quiet", "20:40"), ("Local B", "20:46"),
+                                                                         ("Local A", "20:49")])]
+        for k in range(5):
+            stops["Busy %d" % k] = (43.8600, LON - 0.03 * k)
+            buses += [("B%d" % k, [("Start", "%d:%d" % (h, 10 + k)), ("Busy %d" % k, "%d:%d" % (h + 1, 10 + k))])
+                      for h in (18, 19, 20)]
+        res = run(feed(stops, buses), HOME, self.FAR, *depart("18:00"))
+        self.assertIn("Quiet", self.drops(res))
+        self.assertIn("Quiet", from_stops(res))
+
+    def test_with_a_deadline_stops_reached_too_late_are_not_tried(self):
+        late = {"Late %d" % k: 43.9880 - 0.01 * k for k in range(6)}
+        stops = dict({"Start": 43.3010, "Depot": 43.8400, "Short": 43.9300}, **late)
+        buses = [("K", [("Start", "18:15"), ("Depot", "19:15"), ("Short", "19:20")]),
+                 ("G", [("Depot", "19:50")] + [(g, "19:%d" % (52 + k)) for k, g in enumerate(reversed(sorted(late)))])]
+        res = run(feed(stops, buses), HOME, self.FAR, *arrive_by("20:00"))
+        self.assertEqual(sorted(self.drops(res)), ["Depot", "Short"])
+        self.assertEqual(from_stops(res), ["Short"])
+
+
 # ------------------------------------------------------------------- the last ride starts where you get off
 def region(areas, rated=True):
     """A made-up region around the synthetic stops. areas: (name, latitude, uber, more); rated: a published rate card

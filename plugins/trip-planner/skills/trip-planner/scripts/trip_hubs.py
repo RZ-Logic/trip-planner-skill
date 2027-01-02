@@ -868,7 +868,7 @@ def trip_geometry(o_lat, o_lon, d_lat, d_lon, args):
 
 def final_ride_radius(od_m, args, force=False):
     """How far from the destination a final ride may start (0 when the final ride is off). Auto mode turns it
-    on for long trips, or (force) when no stop is within walking distance of the destination."""
+    on for long trips, or (force) when transit does not get within the normal walking distance of the destination."""
     mode = getattr(args, "final_ride", "auto")
     if mode == "off" or (mode == "auto" and od_m < FINAL_RIDE_MIN_M and not force):
         return 0.0
@@ -2765,6 +2765,41 @@ def cluster_stops(net, pairs):
 
 # --------------------------------------------------------------------------- profile connection scan
 
+def scan_order(net):
+    """The connections (indexes), latest boarding first. Every scan of this network shares one order."""
+    order = getattr(net, "scan_order", None)
+    if order is None or len(order) != len(net.conns):
+        conns = net.conns
+        buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
+        order = sorted(range(len(conns)), key=lambda i: (conns[i][0] - buf[conns[i][4]], conns[i][1], conns[i][7]),
+                       reverse=True)
+        net.scan_order = order
+    return order
+
+
+def catchable(net, foot, ready, min_change_s, change_at=None):
+    """Forward scan: the connections (indexes, in time order) somebody can be on who can board at each stop of
+    `ready` (stop -> time) from that time on, changes included."""
+    conns, ready, aboard, out = net.conns, dict(ready), set(), []
+    buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
+    change_at = change_at or {}
+    for ci in reversed(scan_order(net)):
+        dep, arr, s0, s1, ti, pk, dk, _k = conns[ci]
+        if ti not in aboard:
+            if not pk or ready.get(s0, INF) > dep - buf[ti]:
+                continue
+            aboard.add(ti)
+        out.append(ci)
+        if dk:
+            mc = change_at.get(s1, min_change_s)
+            if mc >= 0 and arr + mc < ready.get(s1, INF):
+                ready[s1] = arr + mc
+            for y, w in foot.get(s1, ()):
+                if arr + w < ready.get(y, INF):
+                    ready[y] = arr + w
+    return out
+
+
 class ProfileScan:
     """Backward scan: for every stop, earliest arrival at the destination as a
     function of when you are ready to leave that stop (unlimited transfers)."""
@@ -2783,11 +2818,7 @@ class ProfileScan:
         trip_best = [(INF, INF)] * len(net.trips)   # (arrival, vehicles): ties go to fewer vehicles
         trip_resp = [-1] * len(net.trips)
         buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
-        order = getattr(net, "scan_order", None)
-        if order is None or len(order) != len(conns):   # every scan of this network shares one order
-            order = sorted(range(len(conns)), key=lambda i: (conns[i][0] - buf[conns[i][4]], conns[i][1],
-                                                            conns[i][7]), reverse=True)
-            net.scan_order = order
+        order = scan_order(net)
         pdep, parr, pcon, pleg = self.pdep, self.parr, self.pcon, self.pleg
         bis = bisect.bisect_right
         for ci in order:
@@ -4251,6 +4282,50 @@ def plan(args):
             return ride_cost(pricing, km, sec, ends)
         return km * cpk + (((c or {}).get("parking") or {}).get("cost") or 0.0)
 
+    def reaches_door(sc):
+        """Whether the plan will have something to list that ends at the door: a start on foot, or a first ride that
+        leaves the saving --min-saving asks for (rough driving times: nothing is routed yet)."""
+        def first_ride(m):
+            km, sec = heuristic_ride(m)
+            return sec * tf, ride_cost(pricing, km, sec * tf)
+        full = first_ride(od_m)[1]
+        most = full - (0.2 * full if args.min_saving is None else args.min_saving)
+        for d, s in sorted((haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s]), s) for s in used
+                           if sc.has_service(s)):
+            sec, cost = (walk_s(d), 0.0) if d <= args.origin_walk_m else first_ride(d)
+            if d > max(radius_m, args.origin_walk_m) or cost > most:
+                return False
+            lead = int(sec) + safety_s + (0 if d <= args.origin_walk_m else first_wait_s + board_s)
+            if arrive_by:
+                ready = (sc.latest_departure(s, target) or (-INF,))[0]
+                if ready - lead < max(t0, now_s - 60):
+                    continue
+            else:
+                ready = t0 + lead
+                if sc.evaluate(s, ready)[0] >= INF:
+                    continue
+            r = region or {}
+            if not cost or cost + (journey_fare(net, sc.journey(s, ready)[1], r.get("flat_fares"), args.payment,
+                                                r.get("card_discount"), r.get("transfer_rules"), day)[0]
+                                   or 0.0) <= most:
+                return True
+        return False
+
+    # a stop near the door does not help when its last bus is gone before anybody can be on it (a suburb in the
+    # evening): then try a longer walk, and in auto mode a ride for the last part as well
+    if egress and not car:
+        at_door = reaches_door(scan)
+        if not at_door and dest_m <= args.dest_walk_m:
+            wide = {s: walk_s(d) for s, d in ((s, haversine_m(d_lat, d_lon, net.stop_lat[s], net.stop_lon[s]))
+                                              for s in used) if d <= 2 * dest_m}
+            wide_scan = ProfileScan(net, wide, foot, min_change_s, change_at) if len(wide) > len(egress) else scan
+            if wide_scan is not scan and reaches_door(wide_scan):
+                warnings.append("nothing gets to the stops within %d m of the destination in the time window; widened "
+                                "to %d m, so transit only ends with a long walk" % (dest_m, 2 * dest_m))
+                egress, scan, dest_m = wide, wide_scan, 2 * dest_m
+        if (not at_door or dest_m > args.dest_walk_m) and final_m <= 0:
+            final_m = final_ride_radius(od_m, args, force=True)   # stays 0 with --final-ride off
+
     # ---- drop points for finishing with a ride: transit to a stop short of the destination, then a
     # ride for the rest. One scan per drop point keeps it cost-aware: a single scan would always pick
     # the earliest arrival, which is usually "leave the bus early and ride far".
@@ -4271,14 +4346,25 @@ def plan(args):
                 pts.append((dd, s))
         pts.sort()
         in_reach = {st for _dd, st in pts}
-        arrivals, long_haul = {}, {}   # stop -> vehicles arriving; trip -> stops it reaches by a long hop
-        for (dep, arr, s0, s1, ti, pk, dk, _k) in net.conns:
-            if not dk or s1 not in in_reach:
-                continue
-            arrivals[s1] = arrivals.get(s1, 0) + 1
+        # only vehicles somebody can still be on: from t0 on foot, or by a ride (in free-flowing traffic) to any stop
+        # in range. A stop whose last bus is gone by then is no place to get off
+        ready = {}
+        for s in used:
+            d = haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
+            if d <= max(args.origin_walk_m, STATION_RADIUS_FACTOR * radius_m):
+                ready[s] = t0 + min([first_wait_s + int(heuristic_ride(d)[1])]
+                                    + ([walk_s(d)] if d <= args.origin_walk_m else []))
+        arrivals, long_haul, hopped = {}, {}, set()   # stop -> vehicles arriving; trip -> stops after a long hop
+        for ci in catchable(net, foot, ready, min_change_s, change_at):
+            _dep, arr, s0, s1, ti, _pk, dk, _k = net.conns[ci]
             if net.trips[ti][4] in (0, 1, 2, 12) or haversine_m(net.stop_lat[s0], net.stop_lon[s0], net.stop_lat[s1],
                                                                   net.stop_lon[s1]) > LONG_HOP_M:
-                long_haul.setdefault(ti, set()).add(s1)   # trains, and coaches covering 10+ km between stops
+                hopped.add(ti)   # trains, and coaches covering 10+ km between stops
+            if not dk or s1 not in in_reach or (arrive_by and arr + PLATFORM_S + wait_s > target):
+                continue
+            arrivals[s1] = arrivals.get(s1, 0) + 1
+            if ti in hopped:
+                long_haul.setdefault(ti, []).append(s1)   # the stops in town that follow the motorway count too
         drops = [e for e in cluster_stops(net, pts) if any(st in arrivals for st in e["stops"])]
         home_of = {st: e for e in drops for st in e["stops"]}
         # each coach or train line's stop nearest the destination (where its riders would get off; one reached later
@@ -4293,7 +4379,8 @@ def plan(args):
             if e is not None:
                 last_stop[id(e)] = (e, last_stop.get(id(e), (e, 0))[1] + 1)
         lines = [e for e, _n in sorted(last_stop.values(), key=lambda x: (-x[1], x[0]["straight_m"]))]
-        for e in lines[:FINAL_RIDE_DROP_POINTS - 2] + drops[:2] + lines + drops:
+        closest = sorted(lines, key=lambda e: e["straight_m"])   # a short last ride is the cheap one
+        for e in lines[:FINAL_RIDE_DROP_POINTS - 3] + closest[:2] + drops[:1] + lines + drops:
             if e not in pick:
                 pick.append(e)
             if len(pick) >= FINAL_RIDE_DROP_POINTS:
@@ -5201,6 +5288,9 @@ def plan(args):
     if no_transit:
         warnings.append(no_transit + ("; plans that end with a ride get there (see FINISH WITH A RIDE)." if finish else
                                       "." if not egress else "; try --max-hours or another time."))
+    if options and not (pareto or runners or transit_only or finish or car) and final_m <= 0 \
+            and getattr(args, "final_ride", "auto") == "auto":   # the quick check before routing expected one
+        warnings.append("no plan that ends at the door is listed; --final-ride on also tries a ride for the last part.")
     if not options and not finish:
         warnings.append("no hub within %.1f km reaches the destination between %s and %s.%s"
                         % (radius_m / 1000.0, fmt_t(t0), fmt_t(t_end), "" if mixes else

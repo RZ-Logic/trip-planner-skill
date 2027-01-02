@@ -254,7 +254,8 @@ class FinishDropPoints(unittest.TestCase):
     def plan(self, coaches=3, region=None, place_info=None):
         stops = [("O", "Origin stop", 43.3010, -79.8000), ("K1", "Coach K1", 43.9500, -79.8000),
                  ("K2", "Coach K2", 44.0000, -79.8700), ("K3", "Coach K3", 44.0500, -79.8000),
-                 ("K4", "Coach K4", 44.0000, -79.7300), ("R", "Rail R", 43.9600, -79.7500),
+                 ("K4", "Coach K4", 44.0000, -79.7300), ("K5", "Coach K5", 44.0700, -79.7300),
+                 ("R", "Rail R", 43.9600, -79.7500),
                  ("L1", "Local L1", 43.9850, -79.8000), ("L2", "Local L2", 44.0150, -79.8000)]
         trips, st, routes = [], [], {"T": 2, "L": 3}
         for k in range(1, coaches + 1):
@@ -287,9 +288,9 @@ class FinishDropPoints(unittest.TestCase):
         self.assertFalse(any("not tried" in w for w in res["warnings"]), res["warnings"])
 
     def test_untried_coach_stop_is_named_in_warnings(self):
-        res = self.plan(coaches=4)
-        self.assertEqual(res["finish_info"]["untried"], ["Coach K4"])
-        self.assertTrue(any("not tried" in w and "Coach K4" in w for w in res["warnings"]), res["warnings"])
+        res = self.plan(coaches=5)   # the one farthest from the door, with one trip
+        self.assertEqual(res["finish_info"]["untried"], ["Coach K5"])
+        self.assertTrue(any("not tried" in w and "Coach K5" in w for w in res["warnings"]), res["warnings"])
 
     def test_a_train_stop_across_the_border_is_still_left_out(self):
         region = {"id": "home", "name": "Home (test)", "country": "CA", "timezone": "America/Toronto",

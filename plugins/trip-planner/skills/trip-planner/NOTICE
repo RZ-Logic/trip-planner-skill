@@ -92,7 +92,7 @@ Town of Orangeville (Orangeville Transit)
   Attribution: Contains information licenced under the Open Government Licence – Orangeville.
 
 Regional Municipality of Waterloo (Grand River Transit)
-  Covers: gtha.json feed grt (skipped: a box only, no coverage grid ships)
+  Covers: gtha.json feeds grt, grt-ion
   Licence: Region of Waterloo Open Data Licence v.2.0
     https://regionofwaterloo-018-ca.govstack.com/government-and-council/transparency-and-accountability/open-data/
   Attribution: Contains information provided by the Regional Municipality of Waterloo under licence

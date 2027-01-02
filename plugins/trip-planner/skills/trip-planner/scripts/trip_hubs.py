@@ -1385,7 +1385,7 @@ def feed_provenance(f):
     return {"assumed_services": {sid for sid, sv in services.items() if sv.get("assumed")},
             "assumed_dates": {parse_date(x.replace("-", "")) for x in f.get("assumed_dates") or []},
             "observed_until": parse_date(until.replace("-", "")) if until else None,
-            "note": f.get("assumed_note") or "", "ended": safe_text(f.get("ended_note") or ""),
+            "note": f.get("assumed_note") or "",
             "checks": {"r%d_t%d" % (ri, ti): safe_text(t["check"]) for ri, r in enumerate(f["manual"]["routes"])
                        for ti, t in enumerate(r["trips"]) if t.get("check")}}
 
@@ -2131,14 +2131,14 @@ def run_reach(gz):
 
 
 def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=None, region=None,
-              exclude_routes=None, board_buffer_s=0, provenance=None, own=None, only=None):
+              exclude_routes=None, board_buffer_s=0, provenance=None, own=None, only=None, ended=""):
     """Add a feed's connections between t0 and t_end (seconds after midnight of `day`, local time).
     holidays: {date: mode} for holidays the file does not mark. local_tz: the trip's zone; a feed that keeps
     another clock (FlixBus publishes UTC) is shifted to it. exclude_routes: route ids or names to drop.
     provenance: feed_provenance() of a hand-entered feed, to mark trips whose times are projected. own: the trip's own
     day, when that is not `day` (an arrive-by window that starts the evening before). only: add the trips of these
-    service days and nothing else (the rest came from another file of the same feed). Returns the feed's entry for the
-    FEEDS line."""
+    service days and nothing else (the rest came from another file of the same feed). ended: a sentence for the "NO
+    service" warning once the file is over, such as where to look. Returns the feed's entry for the FEEDS line."""
     gz = GtfsZip(path)
     tz, agencies, first_agency = None, {}, None
     if gz.has("agency.txt"):
@@ -2439,7 +2439,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             else "Only its trips from the night before, running after midnight, are used." if night == added
             else "Only its trips from the next day, after midnight, are used." if night == 0
             else "Only its trips from the night before and the next day that fall in this window are used.")
-            + (" " + provenance["ended"] if provenance and provenance["ended"] and span[1] and own > span[1] else ""))
+            + (" " + ended if ended and span[1] and own > span[1] else ""))
     if only is None and not act[own] and not added:
         net.idle_stops[label] = net.feed_stops[label]
     if wrapped_n and only is None:
@@ -3931,7 +3931,7 @@ def plan(args):
             feeds.append((f["id"], f.get("name", f["id"]), urls, False,
                           {"holidays": holiday_modes(region, f), "exclude_routes": set(f.get("exclude_routes") or []),
                            "board_buffer_s": int(float(f.get("board_buffer_min") or 0) * 60),
-                           "provenance": provenance}))
+                           "provenance": provenance, "ended": safe_text(f.get("ended_note") or "")}))
     if map_skipped:
         log("not downloaded (no stops near either end, per the region's stop map): %s" % ", ".join(map_skipped))
     for spec in args.feed or []:
@@ -4096,7 +4096,7 @@ def plan(args):
             def load(file, only=None):
                 return load_feed(net, fid, label, file, day, t0, t_end, opts.get("holidays"), tzname, region,
                                  opts.get("exclude_routes"), opts.get("board_buffer_s", 0), opts.get("provenance"),
-                                 own, only)
+                                 own, only, opts.get("ended", ""))
             info = load(path)
             if info["service_from"] and not opts.get("provenance"):   # a hand-entered timetable has no other copy
                 span = [dt.date.fromisoformat(info[k]) for k in ("service_from", "service_to")]

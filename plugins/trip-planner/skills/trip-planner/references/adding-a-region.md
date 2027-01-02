@@ -160,11 +160,11 @@ Rules:
   `"assumed": true` on a service means every date of it uses projected times; feed-level
   `"observed_until": "YYYY-MM-DD"` means dates after it use times assumed from the observed schedule;
   `"assumed_dates": [dates]` lists single dates with projected times (holiday patterns); `"assumed_note"`
-  is the short reason the WARNING quotes. `"ended_note"` is one sentence added to the "NO service" warning once
-  the trip date is past the timetable's last day, such as the number to phone when the bus may still run. A trip
-  whose published times look wrong (faster than the road allows) keeps them and gets a `"check"` note, which the
-  planner shows as a WARNING on any leg of that trip. A region file's top-level `verified` date also warns once
-  it is over six months old.
+  is the short reason the WARNING quotes. `"ended_note"` (any feed) is one sentence added to the "NO service"
+  warning once the trip date is past the timetable's last day, such as the page or the number to ask when the bus
+  may still run. A trip whose published times look wrong (faster than the road allows) keeps them and gets a
+  `"check"` note, which the planner shows as a WARNING on any leg of that trip. A region file's top-level
+  `verified` date also warns once it is over six months old.
 - `ride_pricing_areas`: ordered `[{"name", "boxes": [bbox, ...], "pricing": {rate card}}]`; the first area
   holding the pickup prices the ride, and `out_of_area_per_km` applies when the ride ends outside its
   boxes. `ride_pricing_outside`: the card for pickups in no area. `taxi_pricing_default`: `{base,

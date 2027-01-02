@@ -175,6 +175,7 @@
       "name": "York Region Transit",
       "urls": ["https://tirs.yrt.ca/google/google_transit.zip", "https://files.mobilitydatabase.org/mdb-728/latest.zip"],
       "notes": "The file moved here from www.yrt.ca/google/google_transit.zip, which now answers 404 (checked 2027-01-01). Each file covers one service period only, so it can end before the next one is published.",
+      "ended_note": "The buses may still run: see https://yrt.ca/en/schedules-and-maps/service-schedules.aspx",
       "bbox": {
         "min_lat": 43.72912,
         "max_lat": 44.32131,
@@ -227,6 +228,7 @@
       "id": "orangeville",
       "name": "Orangeville Transit",
       "urls": ["https://metrolinx.tmix.se/gtfs/gtfs-orangeville.zip", "https://files.mobilitydatabase.org/tld-4682/latest.zip"],
+      "ended_note": "The buses may still run: see https://www.orangeville.ca/en/living-here/schedules-and-map.aspx",
       "bbox": {
         "min_lat": 43.89758,
         "max_lat": 43.93065,

@@ -193,6 +193,10 @@ class TimetableAddresses(unittest.TestCase):
     def test_orangeville_keeps_both_addresses(self):
         self.assertEqual(len(region_feed(GTHA, "orangeville")["urls"]), 2)
 
+    def test_a_file_that_is_over_names_the_agency_s_page(self):
+        for fid, site in (("yrt", "https://yrt.ca/"), ("orangeville", "https://www.orangeville.ca/")):
+            self.assertIn(site, region_feed(GTHA, fid)["ended_note"])
+
 
 KITCHENER, WATERLOO = (43.4516, -80.4925), (43.4723, -80.5449)
 GRT = "Grand River Transit"

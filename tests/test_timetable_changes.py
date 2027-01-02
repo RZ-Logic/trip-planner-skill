@@ -439,6 +439,15 @@ class EarlierFileUsed(Downloads):
         self.assertEqual(path, self.prev())
         self.assertIn("starts on 2026-10-18", w[0])
 
+    def test_a_file_that_is_over_says_where_to_look(self):
+        note = {"ended_note": "The buses may still run: see https://example.org/schedules"}
+        for day, said in (("2027-06-01", True), ("2026-08-15", False)):   # past its last day; before its first one
+            with self.assertRaises(SystemExit) as stop:   # its only timetable has nothing that day
+                self.plan(["--depart", day + " 09:45"], extra=note)
+            w = [w for w in str(stop.exception).splitlines() if "NO service on " + day in w]
+            self.assertEqual(len(w), 1, stop.exception)
+            self.assertEqual(w[0].endswith(note["ended_note"]), said, w[0])
+
     def test_a_trip_in_the_new_period_uses_the_new_file_without_a_word(self):   # guard
         path, w = self.choose(dt.date(2026, 10, 20))
         self.assertEqual((path, w), (self.cached(), []))

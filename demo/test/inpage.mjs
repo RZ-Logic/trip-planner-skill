@@ -99,6 +99,11 @@ export function layoutProblems() {
       if (own && (own.left < edge.left || own.right > edge.right + .5 || own.top < edge.top || own.bottom > edge.bottom)) found.push(`${name(el)} leaves the ${box}`);
     }
   }
+  // the prices and times at the top stay on one line
+  for (const el of all('.ways td')) {
+    const own = textBox(el);
+    if (own && own.bottom - own.top > 1.5 * parseFloat(getComputedStyle(el).lineHeight)) found.push(`${name(el)} is broken over lines`);
+  }
   // the name on the map hides no letter
   const tip = document.getElementById('m-tip').getBoundingClientRect();
   for (const el of all('#m-letters .letter:not(.on)')) {

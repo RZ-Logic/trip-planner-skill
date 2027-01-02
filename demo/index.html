@@ -60,7 +60,7 @@ a:hover { text-decoration-color: var(--ember); }
 .brand { display: inline-flex; align-items: center; gap: .55rem; font: 500 1rem/1 var(--mono); text-decoration: none; }
 .brand:hover { text-decoration: underline; text-decoration-color: var(--ember); }
 .brand svg { width: 1.5rem; height: 1.5rem; }
-.hero { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: end; }
+.hero { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: end; }
 h1 { margin-top: 1.7rem; font: 400 clamp(1.95rem, 1.35rem + 2.5vw, 2.85rem)/1.12 var(--serif); letter-spacing: -.012em; color: var(--text); text-wrap: balance; }
 h1 em { color: var(--ember-text); }
 .lead { max-width: 44rem; margin-top: .8rem; font-size: 1.0625rem; line-height: 1.55; }
@@ -71,6 +71,7 @@ h1 em { color: var(--ember-text); }
 .ways th, .ways td { padding: .5rem 0 .45rem; border-top: 1px solid var(--hair); font: 400 .9375rem/1.3 var(--sans); text-align: left; }
 .ways td { padding-left: .9rem; font: 500 .9375rem/1.3 var(--mono); color: var(--text); text-align: right; }
 .ways td + td { width: 5.5rem; }
+@container (min-width: 16rem) { .ways td { white-space: nowrap; } }   /* not when the text is very large */
 
 /* ---- The board ---- */
 .board { display: grid; grid-template: "map side" auto "keys side" auto "clock side" 1fr / minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: start; margin-top: 1.4rem; }

@@ -136,7 +136,7 @@ class NumberOptions(unittest.TestCase):
                 args = self.parse(flag, v)
                 self.assertEqual(float(getattr(args, flag[2:].replace("-", "_"))), float(v))
 
-    def test_the_largest_values_taken_still_plan(self):
+    def test_the_largest_values_taken_still_plan(self):   # guard
         p = buses(("09:30:00", "09:50:00"), ("10:00:00", "10:20:00"))
         for extra in (["--max-hours", "48"], ["--radius-km", "1000"], ["--dest-walk-m", "1000000"],
                       ["--origin-walk-m", "1000000"], ["--footpath-m", "1000000"], ["--safety-min", "1440"],

@@ -225,7 +225,7 @@ class SameClockOnTheDay(unittest.TestCase):
                     self.assertTrue(th.same_clock("America/New_York", t, dt.date(2027, 7, 1)))
                     self.assertFalse(th.same_clock("America/Vancouver", "America/Los_Angeles", dt.date(2026, 12, 15)))
 
-    def test_two_feeds_of_one_trip(self):
+    def test_two_feeds_of_one_trip(self):   # guard
         # in winter Winnipeg and Toronto show the same time: no warning about two clocks (in October the Winnipeg
         # file is moved to Toronto time, so there is none either)
         ps = [daily("20260901", "20261231", extra={"agency.txt": "agency_id,agency_name,agency_url,agency_timezone\n"

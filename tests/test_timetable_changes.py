@@ -430,6 +430,15 @@ class EarlierFileUsed(Downloads):
         self.assertTrue([w for w in res["warnings"] if "starts on 2026-10-18" in w], res["warnings"])
         self.assertFalse([w for w in res["warnings"] if "NO service" in w], res["warnings"])
 
+    def test_in_the_very_run_that_downloads_the_new_file(self):
+        self.empty_cache()
+        self.download(daily(*OLD))
+        self.cached(age_h=80)   # past the 72 hours a cached file is used for
+        self.web.pages[URL] = daily(*NEW)
+        path, w = self.choose(dt.date(2026, 10, 15))
+        self.assertEqual(path, self.prev())
+        self.assertIn("starts on 2026-10-18", w[0])
+
     def test_a_trip_in_the_new_period_uses_the_new_file_without_a_word(self):   # guard
         path, w = self.choose(dt.date(2026, 10, 20))
         self.assertEqual((path, w), (self.cached(), []))
@@ -460,7 +469,7 @@ class EarlierFileUsed(Downloads):
 
 
 class FetchedAgain(Downloads):
-    """A cached file whose own dates leave the trip out is downloaded again, once, before it is believed."""
+    """A cached file that ends before the trip is downloaded again, once, before it is believed."""
 
     def test_a_file_that_ended_is_renewed(self):
         for age, asked in ((40, 1), (2, 1), (0.5, 0)):
@@ -487,6 +496,13 @@ class FetchedAgain(Downloads):
         self.cached(age_h=40)
         self.web.asked[:] = []
         self.choose(dt.date(2026, 10, 17))   # a Saturday
+        self.assertEqual(self.web.asked, [])
+
+    def test_a_file_that_starts_later_costs_no_download(self):   # guard: no newer file reaches back
+        self.download(daily(*NEW))
+        self.cached(age_h=40)
+        self.web.asked[:] = []
+        self.choose(dt.date(2026, 10, 15))
         self.assertEqual(self.web.asked, [])
 
     def test_a_feed_far_from_the_trip_costs_no_download(self):   # guard

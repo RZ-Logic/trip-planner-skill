@@ -1729,7 +1729,7 @@ def feed_check(path, day, near):
     return bool(act[day]), span, close
 
 
-REFETCH_S = 3600   # a cached file this old is downloaded again before its dates are believed to leave a day out
+REFETCH_S = 3600   # a cached file this old is downloaded again before it is believed to have ended
 
 
 def _outside(span, day):
@@ -1738,13 +1738,14 @@ def _outside(span, day):
 
 
 def current_file(fid, url, day, near, args, warnings, got, refetch=True):
-    """(path, has service on day, its dates, has a stop near) of the file at this address now. A cached one whose
-    dates leave out `day` is downloaded again, once: the agency may have published the next period since. got: {url:
-    (path, downloaded again)} of this run, so no address is asked twice for the same answer."""
+    """(path, has service on day, its dates, has a stop near) of the file at this address now. A cached one that ends
+    before `day` is downloaded again, once: the agency may have published the next period since (one that starts
+    after `day` is not: no newer file reaches back). got: {url: (path, downloaded again)} of this run, so no address
+    is asked twice for the same answer."""
     path, again = got.get(url) or (fetch_url(fid, url, args.max_age_hours, args.refresh, warnings), False)
     got[url] = (path, again)
     covers, span, close = feed_check(path, day, near)
-    if close and not covers and refetch and not again and path != url and _outside(span, day) \
+    if close and not covers and refetch and not again and path != url and (span[1] is None or day > span[1]) \
             and time.time() - os.path.getmtime(path) > REFETCH_S:
         path = fetch_url(fid, url, args.max_age_hours, True, warnings)
         got[url] = (path, True)
@@ -1763,8 +1764,9 @@ def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None,
     run (`bad_urls`, url -> error) are not downloaded again. got, refetch: see current_file."""
     first, notes, failed, other_day = None, [], [], False
     bad_urls, got = {} if bad_urls is None else bad_urls, {} if got is None else got
-    earlier = [(url, previous_copy(fid, url)) for url in urls]   # also deletes the ones that are over
     spans = {}
+    for url in urls:
+        previous_copy(fid, url)   # deletes one that is over
     for i, url in enumerate(urls):   # messages show safe_url(url): a feed URL can carry an API key
         if url not in bad_urls:
             try:
@@ -1794,16 +1796,16 @@ def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None,
             notes.append("%s shows no service on %s (its dates: %s to %s)"
                          % (safe_url(url), day.isoformat(), span[0], span[1]))
         first = first or path
-    for url, prev in earlier:
+    for url in urls:   # looked up only now: the downloads above may just have kept one
+        span, prev = spans.get(url) or (None, None), previous_copy(fid, url)
         # a day inside the new file's dates is the new file's to answer: only a day it does not reach is filled
-        if not prev or not _outside(spans.get(url) or (None, None), day):
+        if not prev or not _outside(span, day):
             continue
         try:
             covers, _span, close = feed_check(prev, day, near)
         except Exception:  # noqa: BLE001
             continue
         if covers and close:
-            span = spans.get(url) or (None, None)
             warnings.append("%s: %s, so the earlier file, downloaded %s, is used for %s%s. Confirm the times with "
                             "the operator." % (label, "the timetable published now " + (
                                 "could not be read" if span[0] is None else "starts on %s" % span[0] if day < span[0]
@@ -1839,9 +1841,8 @@ def fill_missing_days(net, fid, label, urls, days, needed, span, near, args, bad
                 if kept:
                     path = previous_copy(fid, url)
                     covers, _span, close = feed_check(path, d, near) if path else (False, None, False)
-                else:   # a file that starts too late never reaches back: only a later day is worth a new download
-                    path, covers, _span, close = current_file(fid, url, d, near, args, net.warnings, got,
-                                                              refetch and d > span[1])
+                else:
+                    path, covers, _span, close = current_file(fid, url, d, near, args, net.warnings, got, refetch)
                 if covers and close:
                     n = len(net.conns)
                     load(path, (d,))

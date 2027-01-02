@@ -1829,14 +1829,14 @@ def missing_days(span, reach, day, own, t0, t_end, holidays=None):
 
 
 def fill_missing_days(net, fid, label, urls, days, needed, span, near, args, bad_urls, got, refetch, load):
-    """Load each of `days` (missing_days) on its own from an earlier copy kept or another listed address, so the first
-    and last night of a timetable period keep their trips, and say so; else, for a day in `needed`, say what is
-    missing. load(path, only): load_feed for this feed."""
+    """Load each of `days` (missing_days) on its own from an earlier copy kept or, for a day in `needed`, another
+    listed address (a download), so the first and last night of a timetable period keep their trips, and say so; else
+    say what is missing of a needed day. load(path, only): load_feed for this feed."""
     edge = {d: "starts on %s" % span[0] if d < span[0] else "ends on %s" % span[1] for d in days}
-    which = {d: "trips of %s%s" % (d.isoformat(), " still running then" if d < span[0] else "") for d in days}
+    which = {d: "trips of %s%s" % (d.isoformat(), " still running after midnight" if d < span[0] else "") for d in days}
     for d in days:
         found = None
-        for url, kept in [(u, True) for u in urls] + [(u, False) for u in urls if u not in bad_urls]:
+        for url, kept in [(u, True) for u in urls] + [(u, False) for u in urls if d in needed and u not in bad_urls]:
             try:
                 if kept:
                     path = previous_copy(fid, url)

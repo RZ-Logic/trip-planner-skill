@@ -856,6 +856,11 @@ class ArriveByDay(Downloads):
             w = self.go(calendar, "2026-10-24 01:30", ("23:00:00", "23:30:00"))
             self.assertFalse([x for x in w if "NO service" in x], w)
 
+    def test_an_evening_that_does_not_matter_costs_no_download(self):
+        self.web.pages.update({URL: daily(*NEW, ("d1", "08:00:00", "08:30:00")), MIRROR: daily(*OLD)})
+        self.plan(["--arrive-by", "2026-10-18 08:45", "--max-hours", "9"], urls=(URL, MIRROR))
+        self.assertEqual(self.web.asked, [URL])
+
     def test_the_file_of_that_day_is_chosen(self):
         self.web.pages.update({URL: daily(*OLD), MIRROR: daily(*NEW)})
         res = self.plan(["--arrive-by", "2026-10-18 11:00", "--max-hours", "12"], urls=(URL, MIRROR))

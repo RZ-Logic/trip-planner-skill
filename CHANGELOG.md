@@ -68,6 +68,127 @@ and 3.14):
 - **Short ride to the first stop.** Its price now uses both end points, so the out-of-region surcharge and airport
   fees count there too. None is offered between two points of the same airport.
 
+Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1720 now, on Python 3.8
+and 3.14):
+
+### Rides, evenings and the last leg
+
+- **Evening trips to a suburb.** When the local buses near the door had stopped, the plan said transit does not work
+  at this hour and listed only the ride all the way. It now lists plans that end with a ride from the last stop a
+  train or bus still reaches: Union Station to Milton Community Park, Saturday at 19:30, about $20 or $37 instead of
+  only $71. A last stop that is a long walk from the door brings up those plans too. `--final-ride off` turns them off.
+- **Plans that end with a ride, ranked with the fare.** They were ranked on the rides alone, so one could cost more
+  than riding all the way and a cheaper one could vanish. A `NOT SHOWN` line now says how many were left out and why,
+  and names one left out only because its fare is not known. When none is listed, the warning gives the real reason;
+  before, it blamed the timetable.
+- **Where the last ride starts.** Only stops somebody can still reach in time are tried, and a coach's stops in town
+  count next to the one at the motorway exit. Price, wait, taxi or Uber, and the quote link follow the place where the
+  ride starts, not the destination. When ride-hail can take somebody to a place that has none, or little of it, a
+  warning says to arrange the ride back first and lists the taxis.
+- **Last ride before a deadline.** It was timed with the traffic at the deadline and could be a few minutes late. It
+  now uses its own hour, and moves to the departure before when it would be late.
+- **Stops across the border.** From Fort Erie the plan offered a 10 minute, $20 ride to the coach station in Buffalo
+  as if it were a local stop. On a trip that stays in Canada, stops in Detroit, Buffalo and Niagara Falls NY are now
+  passed through but never used to get on or off, and a warning names those in range.
+- **Fewer changes.** Of two options within 3 minutes and at about the same total, the one with fewer vehicles is
+  listed. Nobody is told to get off for a ride when the same train or bus goes on to the door at least as soon.
+- **Starting on foot.** Of the stops within walking distance only the one with the earliest arrival counted. Each stop
+  is now compared: Toronto to Elora on a Saturday morning costs about $46 instead of $50 and arrives at the same time.
+- **Short ride to the first stop.** It could say to book before the time the trip starts. It now takes the next
+  vehicle the ride can make.
+- **Words around the plan.** The note no longer says "otherwise transit only" above a listed plan that is much faster.
+  For a morning deadline a line under `WHEN` names the day the times count from (`base_date` in `--json`). A plan that
+  starts on foot says when to leave, not when to book.
+
+### Timetables and fares
+
+- **Timetables replaced early.** Agencies put the next timetable online while the current one still runs, and every
+  trip before its first day then lost that agency. The file downloaded before is now kept until its last day and used
+  for those trips, with a warning. A first run has no earlier file and still needs an older copy in the region file.
+- **The first and last night of a timetable.** Late buses after midnight on its first day, and early ones after its
+  last, were missing without a word. They now come from the earlier file or another copy, or a warning says which
+  trips are missing.
+- **Ended and dead timetables.** A cached file that ended before the trip is downloaded again after an hour, not
+  after 3 days. A file whose dates run on without trips (Kingston) no longer counts as current. When an address fails,
+  the warning names it; when a file shows no service on a day inside its dates and another copy does, it says so.
+- **Two plans at once.** On Windows, one of two plans started together could leave out an operator whose timetable is
+  entered by hand, with "Access is denied", or stop on the parking lookup.
+- **January 2027 fares.** MiWay 3.65 and Milton Transit 4.50 with PRESTO. UP Express by bank card now costs the PRESTO
+  fare, which is what a tap pays, not the paper ticket (Pearson to Union 9.25, not 12.35).
+- **Agencies that were missing.** Grand River Transit buses and the ION light rail are planned. Burlington has a file
+  for 1 to 9 January. The Guelph to Owen Sound coach runs on in the plan to 2027-03-31. York Region Transit uses the
+  agency's new address; that file ends on 2 January 2027, and the next one was not out on 1 January. For York Region,
+  Orangeville and Owen Sound to Wiarton, whose timetables have ended, the warning says where to look or phone.
+- **How a fare is paid.** When an operator does not take the payment asked for, the fare line says which price it
+  shows and quotes the operator's rule, such as "exact cash only".
+- **Prince Edward County taxis.** Sandbanks and Wellington showed far less than the county's 2026 maximums (Belleville
+  to Sandbanks about $56, now about $80). The note says a pickup outside Picton costs extra.
+- **Long trains, and clocks in the west.** A train that left two or more days ago is found at the stops it reaches
+  today. British Columbia, Alberta, the Northwest Territories and Manitoba stopped changing their clocks in 2026;
+  without a current time zone database, times there were an hour off from November.
+- **Options and outside text.** `--depart` with `--arrive-by` is refused, as are times with `Z`, an offset or `PM`, and
+  numbers that make no sense; `--max-hours` takes at most 48. A line break in an outside name can no longer print a
+  line of its own.
+- **Region notes.** Dates that had passed were corrected. Notes that change with the season name the page to check.
+
+### Drives and tolls
+
+- **False "unpriced toll" warnings.** A drive that left the 407 for another 400-series road or the QEW, or that used a
+  listed border bridge, was told its total left tolls out. Those roads have no toll of their own. Of 39 pairs of
+  cities 28 showed the warning; now 7 do, and all 7 pay the Grand Island toll (next point).
+- **Grand Island toll.** Drives to Buffalo on the I-190 name New York's toll for Grand Island. It is not in the total.
+- **Routes that are ruled out.** When the toll-free route left too late, or its charging could not be planned, the
+  advice said every route had tolls. It now names the route, the reason, and what the other one costs over it.
+- **Too late for every route.** The plan took the earliest leave-by time as the last chance and could recommend the
+  slowest route. It now names the latest one, recommends the route that arrives first and says how late it is.
+- **Park and ride around midnight.** With a deadline just after midnight the comparison could say "leave 23 h 38
+  later than driving". Times on another day now carry their date and are compared as such.
+- **What the totals hold.** A route's "total" left out parking without saying so. It is now called "fuel and tolls". A
+  round trip with a toll only on the way back is no longer called toll-free, and a toll without a price there is named.
+- **Traffic and fuel labels.** With a TomTom key, a drive on another day says typical traffic, not live. The stored
+  fuel price is from 21 December, and a run that falls back to it says how old it is.
+- **Airports by name.** "Toronto Pearson Airport" is a point on the airfield, 0.9 km from the nearest terminal. The
+  driving planner now warns and lists the terminals, as the transit planner does.
+
+### Electric cars
+
+- **Plugs.** A Tesla the planner has no profile for was sent to CCS chargers; every Tesla now plans with
+  Superchargers. The 2026 IONIQ 5, IONIQ 9 and EV9, and the EV6 from 2025, plan with their NACS port; `--nacs-adapter`
+  adds CCS. For any other car without a profile, a warning names the plug it assumes.
+- **Battery and range.** An electric car without a profile gets the battery its official range implies, not 70 kWh at
+  most. The official rating counts charging losses, so a full battery now drives the official range and the reserve
+  (15%, or 20% below 0 C) is the only margin. Toronto to Ottawa in an Equinox EV from 80% at 10 C takes
+  one stop of about 30 minutes instead of three stops.
+- **Starting low.** From up to 10 points above the reserve the nearest charger is planned, with the charge left on
+  arrival. Before, the plan found none, even one 2 km away.
+- **Chargers somebody can use.** Chargers kept for hotel guests, customers, staff or another make of car, and those
+  not open to the public, are left out (all three shown for Tobermory were). Opening hours and other limits are
+  printed. Without a charger listed at the destination the plan says so, and gives no charging time there.
+- **Car names.** "Standard Range", "Long Range", "SR" and "LR" pick the right version, and the figures come from one
+  listed version, not an average of two cars. Names such as "2018 Subaru Impreza 2.0i" are found.
+
+### Parking
+
+- **Free only at set times.** A lot tagged free except on weekdays from 09:00 to 17:00 was ranked first as free on a
+  Wednesday morning. It is free only when the stay misses the paid hours.
+- **Reading posted rates.** "$3/hr, closed 2am-6am" and "$2/hr, closed Sundays" were read as paid only then. An evening
+  price beside an hourly rate no longer makes the day free, a day group's maximum stays with that group, "first hour
+  free on Sundays" counts on Sundays only, and "first 2 hours $3.30" is one price for those hours. A second price for
+  other days counts on those days, which were read as free: "$3/hr except Sundays $5 flat", "Mon-Fri $2/hr 8am-6pm;
+  Sat $1/hr".
+- **Lots that do not fit.** When every nearby lot with a known price closes during the stay or has a shorter limit,
+  the warning names the lot and the reason; before, it said there was no priced parking. No lot is listed twice.
+- **Last year's prices.** A hand-checked price from 2026 says so on a 2027 date. Ontario Parks fees, valid to 31 March
+  2027, are not called old before then.
+- **Places.** Niagara Parks lots are $20 in January (some days $36) and $35 in October and November; three city lots
+  there are price unknown in winter. Blue Mountain P2A is a paid lot, not a free one. Grand Bend's $10 overnight pass
+  is in the price. Exhibition Place and downtown Collingwood have their 2027 rates.
+
+### Installing
+
+- The copy commands in the README work on a computer without a skills folder yet, and the examples were run again
+  with January 2027 fares.
+
 ## 1.0.0 (2026-10-24)
 
 **Review:** an outside AI review of 0.9.9 (Muse) made 173 claims; verifiers checked each one against the code

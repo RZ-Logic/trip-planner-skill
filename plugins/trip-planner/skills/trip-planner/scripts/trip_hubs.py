@@ -2916,38 +2916,42 @@ class ProfileScan:
             return None
         return -self.pdep[s][lo], arr[lo]
 
+    def ride_leg(self, c, r):
+        """The leg on one vehicle, from its connection c (boarding) to its connection r (getting off)."""
+        net, conns = self.net, self.net.conns
+        dep, s0 = conns[c][0], conns[c][2]
+        arr, s1, ti = conns[r][1], conns[r][3], conns[r][4]
+        feed, agency, short, long_, rtype, head, tid, rid = net.trips[ti]
+        leg = {"type": "ride", "feed": feed, "agency": agency, "route": short, "route_name": long_,
+               "route_id": rid, "mode": ROUTE_TYPES.get(rtype, "transit"),
+               "headsign": net.stop_heads.get((ti, conns[c][7]), head), "trip_id": tid, "trip_key": ti,
+               "from": net.stop_name[s0], "from_idx": s0, "depart": dep,
+               "to": net.stop_name[s1], "to_idx": s1, "arrive": arr, "stops": conns[r][7] - conns[c][7] + 1}
+        buf = net.trip_buffer[ti] if ti < len(net.trip_buffer) else 0
+        if buf:
+            leg["be_there_by"] = dep - buf
+        hw = net.trip_headway.get(ti)
+        if hw:
+            leg["headway_min"] = int(round(hw / 60.0))
+        if "b" in net.request.get((ti, conns[c][7]), ""):
+            leg["request_board"] = True
+        if "a" in net.request.get((ti, conns[r][7]), ""):
+            leg["request_alight"] = True
+        if ti in net.assumed_trips:
+            leg["assumed"] = True
+        if ti in net.trip_checks:
+            leg["check"] = net.trip_checks[ti]
+        return leg
+
     def journey(self, s, t):
         """Legs of the earliest journey from stop s when ready at time t."""
-        net, conns = self.net, self.net.conns
+        net = self.net
         arrival, c = self.evaluate(s, t)
         legs, guard = [], 0
         while c >= 0 and guard < 20:
             guard += 1
             r = self.resp[c]
-            dep, s0 = conns[c][0], conns[c][2]
-            arr, s1, ti = conns[r][1], conns[r][3], conns[r][4]
-            feed, agency, short, long_, rtype, head, tid, rid = net.trips[ti]
-            head = net.stop_heads.get((ti, conns[c][7]), head)
-            legs.append({"type": "ride", "feed": feed, "agency": agency, "route": short, "route_name": long_,
-                         "route_id": rid, "mode": ROUTE_TYPES.get(rtype, "transit"), "headsign": head,
-                         "trip_id": tid, "trip_key": ti,
-                         "from": net.stop_name[s0], "from_idx": s0, "depart": dep,
-                         "to": net.stop_name[s1], "to_idx": s1, "arrive": arr,
-                         "stops": conns[r][7] - conns[c][7] + 1})
-            buf = net.trip_buffer[ti] if ti < len(net.trip_buffer) else 0
-            if buf:
-                legs[-1]["be_there_by"] = dep - buf
-            hw = net.trip_headway.get(ti)
-            if hw:
-                legs[-1]["headway_min"] = int(round(hw / 60.0))
-            if "b" in net.request.get((ti, conns[c][7]), ""):
-                legs[-1]["request_board"] = True
-            if "a" in net.request.get((ti, conns[r][7]), ""):
-                legs[-1]["request_alight"] = True
-            if ti in net.assumed_trips:
-                legs[-1]["assumed"] = True
-            if ti in net.trip_checks:
-                legs[-1]["check"] = net.trip_checks[ti]
+            legs.append(self.ride_leg(c, r))
             info = self.alight.get(r)
             if info is None:
                 break
@@ -4758,12 +4762,15 @@ def plan(args):
         """The first ride to stop s, for its price: the stop to board at, not the middle of its group of stops."""
         return (o_lat, o_lon), (net.stop_lat[s], net.stop_lon[s])
 
-    def make_option(c, sc=None, result=None):
+    def make_option(c, sc=None, result=None, legs=None):
+        """The option that starts at hub c with its `result`. legs: these instead of the fastest ones from there."""
         sc = sc or scan
         if arrive_by:
             book, s, dep, arr = result or c["result"]
-            _, legs = sc.journey(s, dep)
+            legs = legs or sc.journey(s, dep)[1]
             earlier = sc.latest_departure(s, arr - 60)
+            while earlier and earlier[0] >= dep:   # the same vehicle with a faster change further on is no backup
+                earlier = sc.latest_departure(s, earlier[1] - 60)
             backup = None
             e_book = ride_at(c, earlier[0] - (dep - book))[0] if earlier else None   # booked earlier: its own traffic
             if earlier and e_book >= now_s:   # only if it can still be booked
@@ -4775,7 +4782,7 @@ def plan(args):
             book, ride_s, ride_tf = ride_at(c, book)   # settled already for the main result; a finish result moves
         else:
             arr, s, ready = (result or c["result"])[:3]
-            _, legs = sc.journey(s, ready)
+            legs = legs or sc.journey(s, ready)[1]
             board = legs[0]["depart"] if legs else ready
             cutoff = legs[0].get("be_there_by", board) if legs else board   # be at the stop by
             book, ride_s, ride_tf = ride_at(c, cutoff - (ready - t0), t0)   # the ride in the traffic after booking
@@ -4785,7 +4792,7 @@ def plan(args):
             stretch = None
             if safety_s:
                 s_arr, s_legs = sc.journey(s, ready - safety_s)
-                if s_arr < arr and s_legs:
+                if s_arr < arr and s_legs and s_legs[0]["depart"] < board:
                     stretch = {"board": s_legs[0]["depart"], "arrive": s_arr, "route": leg_name(s_legs[0]),
                                "slack_min": round((s_legs[0].get("be_there_by", s_legs[0]["depart"])
                                                    - (ready - safety_s)) / 60.0, 1),
@@ -5019,18 +5026,26 @@ def plan(args):
 
     # ---- ranking
     options = [make_option(c) for c in clusters if c["result"]]
+    hub_of = dict(zip(map(id, options), (id(c) for c in clusters if c["result"])))
+
+    def hubs(opts):
+        """The hubs of these options. One can have two: its fastest connection, and one that stays on (see stay_on)."""
+        return {hub_of[id(o)] for o in opts}
+
     for o in options:   # every option ranks on its first leg + fare (car: car_rank_cost; ride: ride + fare)
         add_fare(o)
         name_last_train(o["legs"])
-    # only options that can be listed (bookable, ride + fare under riding all the way) set the bound
+    # only options that can be listed set the bound: bookable, and ride + fare under riding all the way (over it by as
+    # much as a --min-saving below 0 allows)
+    most = ride_all["cost"] - min(min_save, 0.0)
     exact = [o["transit_fare"] for o in options if fare_exact(o) and o["book_by"] >= now_s - 60
-             and o["ride_cost"] + o["transit_fare"] < ride_all["cost"]]
+             and o["ride_cost"] + o["transit_fare"] < most]
     fare_bound = max(exact) if exact else 0.0
 
     def fare_cost(o, bound):
         """The fare for ranking. One that is unknown, partly unknown, in another currency or approximate counts as at
-        least `bound`, the dearest exact fare among the options cheaper than riding all the way (0 when none is
-        known), not as exact."""
+        least `bound`, the dearest exact fare among the options that can be listed (0 when none is known), not as
+        exact."""
         if not o.get("fare_parts"):   # no transit leg to pay for
             return 0.0
         if fare_exact(o):
@@ -5097,102 +5112,24 @@ def plan(args):
                 "transit_fare": o.get("transit_fare"), "place_fee": o["place_fee"]}
             if car:
                 transit_only["ride_instead"]["parking"] = o.get("parking")
-    pre = [o for o in rankable if beats_transit(o)]
-    if car:
-        useful = [o for o in pre if ride_all["cost"] - o.get("drive_cost", o["ride_cost"]) >= min_save]
-    else:   # ride + fare against riding all the way; with --min-saving 0 or less, a dearer hub stays only if faster
-        faster = ((lambda o: o["book_by"] > ride_all["book_by"]) if arrive_by
-                  else (lambda o: o["arrive"] < ride_all["arrive"]))
-        useful = [o for o in pre if ride_all["cost"] - cost_of(o) >= min_save or (min_save <= 0 and faster(o))]
-    hidden_gain = len(rankable) - len(pre)
-    hidden_save = len(pre) - len(useful)
-    if hidden_save:
-        hint = " (use --min-saving 0 to show them)" if args.min_saving is None else ""
-        if min_save > 0:
-            warnings.append(("%d hubs hidden because driving there saves less than %.0f %s vs driving all the way%s"
-                             if car else "%d hubs hidden because their ride + fare saves less than %.0f %s vs "
-                             "riding all the way%s") % (hidden_save, min_save, pricing.get("currency", ""), hint))
-        else:
-            warnings.append(("%d hubs hidden because driving there costs more than driving all the way" if car else
-                             "%d hubs hidden because their ride + fare costs more than riding all the way and they "
-                             "are no faster") % hidden_save)
-    transit_competitive = bool(transit_only) and not pre
-    if transit_only and hidden_gain and car:
-        warnings.append("%d hubs hidden because transit only is as fast and costs no more (car + parking + fare)."
-                        % hidden_gain)
-    elif transit_only and hidden_gain:
-        warnings.append("%d hubs hidden because they gain less than %d min over transit only (--min-gain-min)."
-                        % (hidden_gain, args.min_gain_min))
 
-    # Pareto front on (ride + fare, time). Costs within one step (about 5% of the full ride, at least
-    # 1 currency unit) count as equal, so a few cents never beat a much better time. Car mode: car + fare.
+    def saves(o):
+        """Whether option o costs enough less than riding (driving) all the way."""
+        if car:
+            return ride_all["cost"] - o.get("drive_cost", o["ride_cost"]) >= min_save
+        # ride + fare; with --min-saving 0 or less, a dearer hub stays only if faster
+        faster = o["book_by"] > ride_all["book_by"] if arrive_by else o["arrive"] < ride_all["arrive"]
+        return ride_all["cost"] - cost_of(o) >= min_save or (min_save <= 0 and faster)
+
+    # costs within one step (about 5% of the full ride, at least 1 currency unit) count as equal
     step = max(1.0, 0.05 * ride_all["cost"])
-    pareto = simplest_front(tolerant_front(sorted(useful, key=rank), front_time, cost_of, step), useful, front_time,
-                            cost_of, step)
-    pareto.sort(key=rank)
-    keys = {id(o) for o in pareto}
-    keep_rt = None   # car mode: id of the hub cheapest there and back when the one-way front leaves it out
-    if car:   # drive_plan ranks park and ride there and back: keep that hub even when the same-vehicle rule or
-              # --top would cut it (it is listed in others and does not take a --top slot)
-        priced = [o for o in useful if car_rt_cost(o) is not None]
-        if priced:
-            cheapest = min(priced, key=lambda o: (round(car_rt_cost(o), 2),) + rank(o))
-            if id(cheapest) not in keys:
-                keep_rt = id(cheapest)
-                cheapest["rt_cheapest"] = True
-
-    def ride_keys(o):
-        rides = [lg for lg in o["legs"] if lg["type"] == "ride"]
-        return (rides[0]["trip_key"], rides[-1]["trip_key"]) if rides else (None, None)
-
-    # runners-up: skip hubs that board the same first vehicle, or finish on the same last vehicle,
-    # as an option already listed, unless they cost more than one step less in total (cost_of: fare
-    # included; ride prices are rate-card estimates, so a smaller saving is not a real one)
-    firsts, lasts = {}, {}   # vehicle key -> lowest cost_of among the listed hubs on it
-
-    def listed(o):
-        first, last = ride_keys(o)
-        firsts[first] = min(firsts.get(first, INF), cost_of(o))
-        lasts[last] = min(lasts.get(last, INF), cost_of(o))
-
-    def repeats(o):
-        first, last = ride_keys(o)
-        return cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step
-
-    def room():
-        return len([r for r in runners if id(r) != keep_rt]) < max(0, args.top - len(pareto))
-
-    for o in pareto:
-        listed(o)
-    runners, same_vehicle, past_top = [], 0, 0   # the last two: hubs left out without another warning
-    for o in sorted(useful, key=rank):
-        if id(o) in keys:
-            continue
-        if id(o) == keep_rt:   # the round-trip keep: exempt from the same-vehicle rule and --top
-            runners.append(o)
-            continue
-        if room() and not repeats(o):   # an equal with fewer vehicles goes first, and can make o a repeat
-            x = simplest(o, [x for x in useful if id(x) not in keys and id(x) != keep_rt and not repeats(x)],
-                         front_time, cost_of, step)
-            if x is not o:
-                listed(x)
-                runners.append(x)
-                keys.add(id(x))
-        if repeats(o):
-            same_vehicle += 1
-        elif not room():
-            past_top += 1
-        else:
-            listed(o)
-            runners.append(o)
-            keys.add(id(o))
-    runners.sort(key=rank)
 
     # ---- finish with a ride: transit to a stop short of the destination, then a ride for the rest.
     # One scan per drop-off point keeps it cost-aware: a single scan would always pick the earliest
     # arrival, which is usually "leave the bus early and ride far".
     finish, finish_info = [], None
     mixes, late = [], set()   # late: (drop point, arrival of its last vehicle) of plans past the deadline
+    through = []   # the plans that stay on a vehicle a mix gets off
     if final_m > 0:
         starts = [c for c in clusters if c["ride_source"] != "estimate" or not osrm_ok]
         # on foot each stop is a start of its own: two stops can meet the same last bus at very different fares
@@ -5230,7 +5167,7 @@ def plan(args):
                     e["pricing"], e["ride_km"], ride_s, ((e["lat"], e["lon"]), (d_lat, d_lon)))
                 mixes.append({"key": (k, arr), "time": -book if arrive_by else arrive, "arrive": arrive, "start": c,
                               "drop": e, "res": res, "ride_s": ride_s, "ride_tf": f, "final_cost": cost,
-                              "ride_cost": first_c + cost})
+                              "first_cost": first_c, "book_by": book, "ride_cost": first_c + cost})
 
         def price(m):
             """Add the legs and their fare."""
@@ -5256,30 +5193,172 @@ def plan(args):
                 continue
             least[m["key"]] = min(least.get(m["key"], INF), low)
         bound = max([bound] + [m["transit_fare"] for m in cands
-                               if fare_exact(m) and m["ride_cost"] + m["transit_fare"] < ride_all["cost"]])
+                               if fare_exact(m) and m["ride_cost"] + m["transit_fare"] < most])
+
+        # A mix can get off a vehicle that goes on to the door and is there no later than the ride (or in time for the
+        # deadline). The plan then is to stay on it. A hub has one connection in the list, the fastest, and that can be
+        # another and dearer one, so the plan that stays on joins the list here and is ranked like any other.
+        on_trip = {}
+        for m in cands:
+            m["last"] = max(i for i, lg in enumerate(m["legs"]) if lg["type"] == "ride")
+            on_trip[m["legs"][m["last"]]["trip_key"]] = []
+        for i, conn in enumerate(net.conns if cands else ()):
+            if conn[4] in on_trip:
+                on_trip[conn[4]].append(i)
+
+        def stay_on(m):
+            """The plan of m with its last vehicle ridden on to the door instead of the last ride; None when it does
+            not go there, is there later (with a deadline: too late), or is no plan to list (--min-gain-min,
+            --min-saving)."""
+            lg, c, conns = m["legs"][m["last"]], m["start"], net.conns
+            if c.get("walk"):   # on foot: the transit-only baseline is no worse
+                return None
+            on = on_trip[lg["trip_key"]]
+            up = next((i for i in on if (conns[i][0], conns[i][2]) == (lg["depart"], lg["from_idx"])), None)
+            off = next((conns[i][7] for i in on if (conns[i][1], conns[i][3]) == (lg["arrive"], lg["to_idx"])), None)
+            if up is None or off is None:
+                return None
+            there, i = min(((conns[i][1] + egress[conns[i][3]], i) for i in on
+                            if conns[i][7] > off and conns[i][6] and conns[i][3] in egress), default=(INF, None))
+            if there > (target if arrive_by else m["arrive"]):
+                return None
+            x = {"start": c, "arrive": there, "book_by": m["book_by"], "ride_cost": round(m["first_cost"], 2),
+                 "result": m["res"][:3] + (there,) if arrive_by else (there,) + m["res"][1:],
+                 "legs": m["legs"][:m["last"]] + [scan.ride_leg(up, i), {"type": "walk", "to": "destination",
+                                                                         "seconds": egress[conns[i][3]]}]}
+            if car:
+                x.update(drive_cost=round(c["ride_km"] * cpk, 2),
+                         parking_unknown=bool(c.get("parking")) and c["parking"].get("cost") is None)
+            add_fare(x)
+            return x if beats_transit(x) and saves(x) else None
+
+        door = tolerant_front([(front_time(o), cost_of(o)) for o in rankable] + (
+            [(to_time, fare_cost(transit_only, fare_bound))] if transit_only else []),
+            lambda x: x[0], lambda x: x[1], 0.0)
+        for m in cands:
+            m["stay"] = stay_on(m)
+        better = [x for x in (m["stay"] for m in cands) if x
+                  and not any(at <= front_time(x) and cost <= cost_of(x) for at, cost in door)]
+        for x in tolerant_front(better, front_time, cost_of, step):
+            o = add_fare(make_option(x["start"], result=x["result"], legs=x["legs"]))
+            name_last_train(o["legs"])
+            hub_of[id(o)] = id(x["start"])
+            through.append(o)
+        options += through
+        rankable += through
+
+    # ---- the plans that end at the door
+    pre = [o for o in rankable if beats_transit(o)]
+    useful = [o for o in pre if saves(o)]
+    hidden_gain = len(hubs(rankable) - hubs(pre))
+    hidden_save = len(hubs(pre) - hubs(useful))
+    if hidden_save:
+        hint = " (use --min-saving 0 to show them)" if args.min_saving is None else ""
+        if min_save > 0:
+            warnings.append(("%d hubs hidden because driving there saves less than %.0f %s vs driving all the way%s"
+                             if car else "%d hubs hidden because their ride + fare saves less than %.0f %s vs "
+                             "riding all the way%s") % (hidden_save, min_save, pricing.get("currency", ""), hint))
+        else:
+            warnings.append(("%d hubs hidden because driving there costs more than driving all the way" if car else
+                             "%d hubs hidden because their ride + fare costs more than riding all the way and they "
+                             "are no faster") % hidden_save)
+    transit_competitive = bool(transit_only) and not pre
+    if transit_only and hidden_gain and car:
+        warnings.append("%d hubs hidden because transit only is as fast and costs no more (car + parking + fare)."
+                        % hidden_gain)
+    elif transit_only and hidden_gain:
+        warnings.append("%d hubs hidden because they gain less than %d min over transit only (--min-gain-min)."
+                        % (hidden_gain, args.min_gain_min))
+
+    # Pareto front on (ride + fare, time). Costs within one step count as equal, so a few cents never beat a much
+    # better time. Car mode: car + fare.
+    pareto = simplest_front(tolerant_front(sorted(useful, key=rank), front_time, cost_of, step), useful, front_time,
+                            cost_of, step)
+    pareto.sort(key=rank)
+    keys = {id(o) for o in pareto}
+    keep_rt = None   # car mode: id of the hub cheapest there and back when the one-way front leaves it out
+    if car:   # drive_plan ranks park and ride there and back: keep that hub even when the same-vehicle rule or
+              # --top would cut it (it is listed in others and does not take a --top slot)
+        priced = [o for o in useful if car_rt_cost(o) is not None]
+        if priced:
+            cheapest = min(priced, key=lambda o: (round(car_rt_cost(o), 2),) + rank(o))
+            if id(cheapest) not in keys:
+                keep_rt = id(cheapest)
+                cheapest["rt_cheapest"] = True
+
+    def ride_keys(o):
+        rides = [lg for lg in o["legs"] if lg["type"] == "ride"]
+        return (rides[0]["trip_key"], rides[-1]["trip_key"]) if rides else (None, None)
+
+    # runners-up: skip hubs that board the same first vehicle, or finish on the same last vehicle,
+    # as an option already listed, unless they cost more than one step less in total (cost_of: fare
+    # included; ride prices are rate-card estimates, so a smaller saving is not a real one)
+    firsts, lasts = {}, {}   # vehicle key -> lowest cost_of among the listed hubs on it
+
+    def listed(o):
+        first, last = ride_keys(o)
+        firsts[first] = min(firsts.get(first, INF), cost_of(o))
+        lasts[last] = min(lasts.get(last, INF), cost_of(o))
+
+    def repeats(o):
+        first, last = ride_keys(o)
+        return cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step
+
+    def room():
+        return len([r for r in runners if id(r) != keep_rt]) < max(0, args.top - len(pareto))
+
+    extra = {id(o) for o in through}
+
+    def hub_listed(o):
+        """Whether the hub of o is among the runners-up; for a plan that stays on also: whether it is listed at all."""
+        return hub_of[id(o)] in hubs(runners + (pareto if id(o) in extra else []))
+
+    for o in pareto:
+        listed(o)
+    runners, same_vehicle, past_top = [], set(), set()   # the last two: hubs left out without another warning
+    for o in sorted(useful, key=rank):
+        if id(o) in keys:
+            continue
+        if id(o) == keep_rt:   # the round-trip keep: exempt from the same-vehicle rule and --top
+            runners.append(o)
+            continue
+        if room() and not repeats(o) and not hub_listed(o):   # an equal with fewer vehicles goes first, and can make
+            # o a repeat
+            x = simplest(o, [x for x in useful if id(x) not in keys and id(x) != keep_rt and not repeats(x)],
+                         front_time, cost_of, step)
+            if x is not o:
+                listed(x)
+                runners.append(x)
+                keys.add(id(x))
+        if hub_listed(o):
+            continue
+        if repeats(o):
+            same_vehicle |= hubs([o])
+        elif not room():
+            past_top |= hubs([o])
+        else:
+            listed(o)
+            runners.append(o)
+            keys.add(id(o))
+    runners.sort(key=rank)
+    same_vehicle -= hubs(pareto + runners)
+    past_top -= hubs(pareto + runners) | same_vehicle
+
+    if final_m > 0:
         # the plans that reach the door by transit: a mix that one of them beats on both time and cost is left out
         at_door = [(front_time(o), car_rank_cost(o) if car else o["ride_cost"] + fare_cost(o, bound))
                    for o in rankable] + ([(to_time, fare_cost(transit_only, bound))] if transit_only else [])
         at_door = tolerant_front(at_door, lambda x: x[0], lambda x: x[1], 0.0)
 
-        to_door = {}   # trip -> (arrival, at the door with the walk) at each stop near the destination it calls at
-        for c in net.conns if cands else ():
-            if c[6] and c[3] in egress:
-                to_door.setdefault(c[4], []).append((c[1], c[1] + egress[c[3]]))
-
-        def goes_on(m):
-            """Whether the last vehicle of m goes on to the door and is there no later than the ride would be: then
-            nobody gets off for one."""
-            lg = [lg for lg in m["legs"] if lg["type"] == "ride"][-1]
-            return any(arr > lg["arrive"] and there <= m["arrive"] for arr, there in to_door.get(lg["trip_key"], ()))
-
-        aboard = {id(m) for m in cands if goes_on(m)}
+        # nobody gets off a vehicle that goes on to the door for a ride that helps neither the time nor the cost
+        aboard = {id(m) for m in cands if m["stay"] and m["stay"]["ride_cost"] + fare_cost(m["stay"], bound)
+                  <= total(m) + step}
 
         def front_of(cost):
             ok = [m for m in cands if cost(m) <= limit and id(m) not in aboard
                   and not any(t <= m["time"] and c <= cost(m) for t, c in at_door)]
-            # equal cost within the same step as the main list; ties: the one that leaves later
-            front = tolerant_front(sorted(ok, key=lambda m: -m["res"][0 if arrive_by else 3]),
+            # equal cost within the same step as the main list; ties: a known fare, then the one that leaves later
+            front = tolerant_front(sorted(ok, key=lambda m: (not fare_exact(m), -m["res"][0 if arrive_by else 3])),
                                    lambda m: m["time"], cost, step)
             return simplest_front(front, ok, lambda m: m["time"], cost, step)
 
@@ -5491,7 +5570,12 @@ def plan(args):
             crosscheck["transit_only"] = {"transitous": summary(b), "verdict": v}
         except Exception as e:  # noqa: BLE001
             warnings.append("Transitous cross-check (transit only) failed: %s" % e)
-        for o in (pareto + runners)[:3]:
+        asked = []   # Transitous knows no fares: what it finds from a hub is compared with the fastest from there
+        for o in pareto + runners:
+            o = next(x for x in options if hub_of[id(x)] == hub_of[id(o)])   # the plans that stay on come last
+            if o not in asked:
+                asked.append(o)
+        for o in asked[:3]:
             try:
                 at = goal if arrive_by else to_dt(o["board"]) - dt.timedelta(minutes=2)
                 b = pick(ask((o["hub_lat"], o["hub_lon"]), at, arrive_by, o["hub"]), arrive_by)
@@ -5539,7 +5623,7 @@ def plan(args):
         "ride_all": ride_all, "transit_only": transit_only, "transit_competitive": transit_competitive,
         "min_gain_min": args.min_gain_min,
         "pareto": pareto, "others": runners, "finish_with_ride": finish, "finish_info": finish_info,
-        "hidden_hubs": {"same_vehicle": same_vehicle, "past_top": past_top, "top": args.top},
+        "hidden_hubs": {"same_vehicle": len(same_vehicle), "past_top": len(past_top), "top": args.top},
         "hubs_routed": None if routed is None else {"osrm": routed[0], "estimate": routed[1]},
         "all_options": sorted(options, key=rank) if args.all else None,
         "crosscheck": crosscheck,

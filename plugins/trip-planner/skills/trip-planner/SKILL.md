@@ -113,7 +113,8 @@ Read the output in this order:
 5. `BEST TRADE-OFFS`: no other hub is both cheaper in ride + fare and earlier (totals within 5% of the ride-all cost,
    at least 1 unit, count as equal; a fare that is unknown or approximate counts as at least the dearest exact one
    among hubs cheaper than riding all the way). Of two options within 3 minutes and equal in cost, the one with fewer
-   vehicles is listed. Hubs whose ride + fare saves less than 20% of riding all the way are hidden (`--min-saving`).
+   vehicles is listed. A hub can be listed twice: with its fastest connection, and with a cheaper vehicle that goes on
+   to the door. Hubs whose ride + fare saves less than 20% of riding all the way are hidden (`--min-saving`).
    `OTHER HUBS` below it: the next fastest hubs (arrive-by: the latest to leave), one per vehicle. A hub above is at
    most 3 minutes slower and costs no more beyond that 5%, so they are alternatives, not the pick. If neither section
    appears, the WARNINGs say why; answer from the baselines and the NOTE.

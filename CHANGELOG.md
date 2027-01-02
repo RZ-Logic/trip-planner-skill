@@ -68,7 +68,7 @@ and 3.14):
 - **Short ride to the first stop.** Its price now uses both end points, so the out-of-region surcharge and airport
   fees count there too. None is offered between two points of the same airport.
 
-Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1721 now, on Python 3.8
+Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1729 now, on Python 3.8
 and 3.14):
 
 ### Rides, evenings and the last leg
@@ -91,7 +91,10 @@ and 3.14):
   as if it were a local stop. On a trip that stays in Canada, stops in Detroit, Buffalo and Niagara Falls NY are now
   passed through but never used to get on or off, and a warning names those in range.
 - **Fewer changes.** Of two options within 3 minutes and at about the same total, the one with fewer vehicles is
-  listed. Nobody is told to get off for a ride when the same train or bus goes on to the door at least as soon.
+  listed. Nobody is told to get off for a ride when the same train or bus goes on to the door at least as soon, or in
+  time for the deadline. Staying on is listed instead, next to a faster and dearer connection from the same hub. From
+  Fort Erie that is the GO train all the way to Union Station (10:15, about $90) beside a change to VIA Rail (10:10,
+  fare not known).
 - **Starting on foot.** Of the stops within walking distance only the one with the earliest arrival counted. Each stop
   is now compared: Toronto to Elora on a Saturday morning costs about $46 instead of $50 and arrives at the same time.
 - **Short ride to the first stop.** It could say to book before the time the trip starts. It now takes the next

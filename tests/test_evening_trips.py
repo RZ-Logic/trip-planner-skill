@@ -460,6 +460,9 @@ class RideAndFareTogether(unittest.TestCase):
             res = run(feed(stops, [coach, slow, fast], fares), HOME, self.FAR, *depart("08:00"), "--max-hours", "6")
             self.assertEqual(from_stops(res), listed, last)
             self.assertEqual(res["finish_info"]["hidden"]["beaten"] > 0, True)
+            # staying on is a plan of its own, next to the faster and dearer change
+            self.assertEqual([[lg["route"] for lg in o["legs"] if lg["type"] == "ride"] for o in res["pareto"]],
+                             [["C", "F"]] + ([] if listed else [["C", "S"]]), last)
 
     def test_no_plan_that_costs_more_than_riding_all_the_way(self):
         # the first ride is 11 km here, so rides + fare come to more than the saving asked for
@@ -510,6 +513,16 @@ class RideAndFareTogether(unittest.TestCase):
         hidden = res["finish_info"]["hidden"]
         self.assertEqual((from_stops(res), hidden["unknown_fare"], hidden["beaten"]), (["Stop A"], 0, 1))
 
+    def test_an_unknown_fare_does_not_push_out_a_known_one(self):
+        # two buses to the same stop at the same time; the one that leaves later has no fare data. It counts as the
+        # dearest known fare, also when every plan costs more than riding all the way, which --min-saving -40 allows
+        stops = {"Start": 43.3010, "Other": 43.2990, "Edge": 43.4990}
+        buses = [("K", [("Start", "22:10"), ("Edge", "22:50")]), ("U", [("Other", "22:12"), ("Edge", "22:50")])]
+        for fare, more in ((12.0, []), (40.0, ["--min-saving", "-40"])):
+            res = run(feed(stops, buses, {"K": fare}), HOME, DOOR, *depart("22:00"), "--final-ride", "on", *more)
+            self.assertEqual([(o["legs"][0]["route"], o["transit_fare"]) for o in res["finish_with_ride"]],
+                             [("K", fare)], more)
+
     def test_the_ones_past_top_are_counted(self):
         # four stops, each a cheaper last ride and a later arrival than the one before; --top 4 lists two of them
         stops = {"Start": 43.3010, "P": 43.7200, "Q": 43.8000, "R": 43.8800, "S": 43.9500}
@@ -540,6 +553,113 @@ class RideAndFareTogether(unittest.TestCase):
         self.assertLess(hub["arrive"], o["arrive"])
         self.assertLess(hub["ride_cost"], o["total_ride_cost"])               # the hub wins on the rides alone
         self.assertLess(o["total_ride_cost"] + 5.0, hub["ride_cost"] + 60.0)
+
+
+class StayingOnTheVehicle(unittest.TestCase):
+    """A hub is listed with its fastest connection. When that one is too dear, a cheaper vehicle from the same hub that
+    goes all the way was not listed; only getting off it early, for a ride, was."""
+    STOPS = {"Walk stop": 43.3010, "Hub": 43.3530, "Middle": 43.4200, "Edge": 43.4990, "Door St": 43.5290,
+             "Door side": (43.5285, LON + 0.0020)}
+    SLOW = ("W", [("Walk stop", "22:28"), ("Door St", "23:40")])                     # on foot, an hour later
+    FAST = [("A", [("Hub", "22:39"), ("Middle", "22:48")]), ("B", [("Middle", "22:52"), ("Door side", "23:02")])]
+    FARES = {"W": 4.0, "A": 30.0, "B": 30.0, "T": 6.0}
+
+    def plan(self, through, *when):
+        return run(feed(self.STOPS, [self.SLOW, through] + self.FAST, self.FARES), HOME, DOOR, *when,
+                   "--final-ride", "on")
+
+    def test_the_vehicle_that_goes_to_the_door_is_listed(self):
+        through = ("T", [("Hub", "22:38"), ("Edge", "23:04"), ("Door St", "23:09")])
+        for when in (depart("22:05"), arrive_by("23:30")):
+            res = self.plan(through, *when)
+            self.assertEqual(from_stops(res), [])                            # nobody gets off at Edge for a ride
+            self.assertEqual([o["hub"] for o in res["pareto"]], ["Hub"])
+            o = res["pareto"][0]
+            self.assertEqual([(lg["type"], lg.get("route"), lg["to"]) for lg in o["legs"]],
+                             [("ride", "T", "Door St"), ("walk", None, "destination")])
+            self.assertEqual((th.fmt_t(o["board"]), th.fmt_t(o["legs"][0]["arrive"]), o["legs"][0]["stops"]),
+                             ("22:38", "23:09", 2))
+            self.assertEqual((o["transit_fare"], o["fare_complete"]), (6.0, True))
+            self.assertEqual(o["arrive"], o["legs"][0]["arrive"] + o["legs"][1]["seconds"])
+            # the hub is on the list, so the lines about hidden hubs leave it out: only Middle costs too much
+            self.assertEqual((res["others"], res["hidden_hubs"]["same_vehicle"]), ([], 0))
+            self.assertTrue(warned(res, "saves less than").startswith("1 hubs hidden"), warned(res, "saves less than"))
+
+    def test_its_backup_is_another_vehicle(self):
+        through = ("T", [("Hub", "22:38"), ("Edge", "23:04"), ("Door St", "23:09")])
+        later = ("T", [("Hub", "23:08"), ("Edge", "23:34"), ("Door St", "23:39")])
+        stops = [self.SLOW, through, later] + self.FAST
+        o = run(feed(self.STOPS, stops, self.FARES), HOME, DOOR, *depart("22:05"), "--final-ride", "on")["pareto"][0]
+        self.assertEqual(th.fmt_t(o["backup"]["board"]), "22:39")
+        o = run(feed(self.STOPS, stops, self.FARES), HOME, DOOR, *arrive_by("23:50"), "--final-ride", "on")["pareto"][0]
+        self.assertEqual(th.fmt_t(o["board"]), "23:08")
+        self.assertIn(th.fmt_t(o["backup"]["board"]), ("22:38", "22:39"))
+
+    def test_a_ride_that_is_there_first_counts_only_without_a_deadline(self):
+        through = ("T", [("Hub", "22:38"), ("Edge", "23:04"), ("Door St", "23:25")])
+        res = self.plan(through, *depart("22:05"))
+        self.assertEqual(from_stops(res)[:1], ["Edge"])
+        res = self.plan(through, *arrive_by("23:30"))                # as late to leave, in time, and 12 cheaper
+        self.assertEqual((from_stops(res), [o["legs"][0]["to"] for o in res["pareto"]]), ([], ["Door St"]))
+        res = self.plan(through, *arrive_by("23:25"))                                      # too late for this one
+        self.assertEqual((from_stops(res), res["pareto"]), (["Edge"], []))
+
+    def by_zone(self, edge, door):
+        """The plan when the through vehicle costs `edge` as far as Edge and `door` all the way."""
+        real = th.journey_fare
+
+        def fare(net, legs, *a, **k):
+            total, cur, parts, complete = real(net, legs, *a, **k)
+            last = [lg for lg in legs if lg["type"] == "ride"][-1]
+            return ((edge if last["to"] == "Edge" else door) if last["route"] == "T" else total), cur, parts, complete
+        with mock.patch.object(th, "journey_fare", fare):
+            return self.plan(("T", [("Hub", "22:38"), ("Edge", "23:04"), ("Door St", "23:09")]), *depart("22:05"))
+
+    def test_guard_getting_off_for_much_less_stays(self):
+        # the last stretch of a coach can cost more than a ride: then getting off is the cheaper plan
+        res = self.by_zone(2.0, 26.0)
+        self.assertEqual((from_stops(res), res["pareto"]), (["Edge"], []))
+
+    def test_guard_getting_off_stays_when_staying_on_saves_too_little_to_be_listed(self):
+        # about as dear, but just past what --min-saving allows: then it is no plan to replace the other one with
+        res = self.by_zone(9.0, 23.0)
+        o, top = res["finish_with_ride"][0], res["ride_all"]["cost"] - res["finish_info"]["hidden"]["min_saving"]
+        self.assertEqual((from_stops(res), res["pareto"]), (["Edge"], []))
+        self.assertLess(o["total_ride_cost"] + o["transit_fare"], top)
+        self.assertEqual([x["hub"] for x in self.by_zone(9.0, 22.0)["pareto"]], ["Hub"])
+
+    def test_the_faster_vehicle_from_the_same_hub_stays_listed(self):
+        # of the two plans that are there first one has an unknown fare; the other one starts where the cheap bus does
+        stops = dict(self.STOPS, Other=43.3380)
+        buses = [self.SLOW, ("N", [("Other", "22:36"), ("Door St", "23:00")]),
+                 ("F", [("Hub", "22:40"), ("Door St", "23:00")]),
+                 ("T", [("Hub", "22:45"), ("Edge", "23:10"), ("Door St", "23:20")])]
+        res = run(feed(stops, buses, {"W": 4.0, "F": 16.0, "T": 6.0}), HOME, DOOR, *depart("22:05"),
+                  "--final-ride", "on")
+        self.assertEqual([(o["hub"], o["legs"][0]["route"]) for o in res["pareto"]], [("Other", "N"), ("Hub", "T")])
+        self.assertEqual([(o["hub"], o["legs"][0]["route"]) for o in res["others"]], [("Hub", "F")])
+
+    def test_the_second_opinion_is_about_the_fastest_connection(self):
+        # Transitous knows no fares and answers with the dear change, one minute after the bus that is listed
+        trip = {"startTime": "2026-10-16T02:39:00Z", "endTime": "2026-10-16T03:05:00Z", "legs": [
+            {"mode": m, "agencyName": "Test Transit", "routeShortName": r, "startTime": "2026-10-16T%sZ" % a,
+             "endTime": "2026-10-16T%sZ" % b, "from": {"name": x}, "to": {"name": y}} for m, r, a, b, x, y in (
+                ("BUS", "A", "02:39:00", "02:48:00", "Hub", "Middle"),
+                ("BUS", "B", "02:52:00", "03:02:00", "Middle", "Door side"),
+                ("WALK", "", "03:02:00", "03:05:00", "Door side", "END"))]}
+        asked = []
+
+        def http_get(url, *a, **k):
+            asked.append(url)
+            return json.dumps({"itineraries": [trip]}).encode()
+        through = ("T", [("Hub", "22:38"), ("Edge", "23:04"), ("Door St", "23:09")])
+        with mock.patch.object(th, "http_get", side_effect=http_get):
+            res = self.plan(through, *depart("22:05"), "--crosscheck")
+        self.assertEqual([o["legs"][0]["route"] for o in res["pareto"]], ["T"])
+        self.assertEqual(len(asked), 2)                                        # the whole trip, and this hub once
+        self.assertEqual([(h["hub"], h["ours"]["board"], h["verdict"]) for h in res["crosscheck"]["hubs"]],
+                         [("Hub", "22:39", "agrees")])
+        self.assertNotIn("Hub", warned(res, "Transitous finds a better connection") or "")
 
 
 # --------------------------------------------------------- with a deadline: the traffic when the last ride starts

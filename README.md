@@ -1,4 +1,9 @@
 <p align="center">
+  <a href="https://rz-logic.github.io/trip-planner-skill/"><strong>▶ Demo: try to beat the planner</strong></a><br/>
+  <sub>One evening's real results in your browser. Nothing to install.</sub>
+</p>
+
+<p align="center">
   <img src="assets/banner.svg" alt="trip-planner: compare ride + transit, park and ride, and driving before you choose; fares, tolls and available parking priced, with every estimate labelled" width="100%"/>
 </p>
 
@@ -270,6 +275,7 @@ The full list, with what is deferred on purpose, is in [`references/driving.md`]
 | [`references/adding-a-region.md`](plugins/trip-planner/skills/trip-planner/references/adding-a-region.md) | Supporting a new city, for transit and for driving. |
 | [`docs/architecture.md`](docs/architecture.md) | Where the AI is and is not, the components, the stack, the engineering properties. |
 | [`docs/build-decisions.md`](docs/build-decisions.md) | Eleven non-obvious choices and the real trips that forced them. |
+| [`demo/README.md`](demo/README.md) | The [demo page](https://rz-logic.github.io/trip-planner-skill/): what is recorded, how to record another evening, how it is tested. |
 | [`CHANGELOG.md`](CHANGELOG.md) | Each release, what changed and how it was reviewed. |
 
 Development:
@@ -280,6 +286,7 @@ PYTHONPATH=tools/ci TRIP_PLANNER_NO_NETWORK=1 python -m unittest discover -s tes
 TRIP_PLANNER_LIVE=1 python -m unittest tests.test_acceptance -v   # live trip, needs network
 python tools/build_vehicles_index.py                             # rebuild the bundled NRCan car index (--download for fresh files)
 python tools/build_zip.py                                        # dist/trip-planner.zip for claude.ai
+cd demo && npm ci && npx playwright install chromium && npm test  # the demo page in a browser, needs Node 22
 ```
 
 ---

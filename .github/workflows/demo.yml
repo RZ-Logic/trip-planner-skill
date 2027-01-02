@@ -1,0 +1,99 @@
+# Tests the demo page in demo/ in three browser engines, then publishes it on
+# GitHub Pages: https://rz-logic.github.io/trip-planner-skill/
+# Three files are published: index.html, data.js and share.png. No secrets are
+# used. Actions are pinned to full commit SHAs (tag in the trailing comment).
+# Pages has to be on, with GitHub Actions as its source, before the first
+# publish: Settings, Pages.
+#
+# The paths below are the page and the files it quotes. The recorder is tested
+# against the planner in tests.yml, with the rest of the Python tests.
+name: demo
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - demo/**
+      - tests/test_demo_page.py
+      - README.md
+      - CHANGELOG.md
+      - plugins/trip-planner/skills/trip-planner/NOTICE
+      - plugins/trip-planner/skills/trip-planner/references/sources.md
+      - .github/workflows/demo.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time for each branch, and a publish is never cut off half way.
+concurrency:
+  group: demo-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: test (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The recording and the page's text
+        env:
+          PYTHONPATH: tools/ci            # no connection except to this machine
+          TRIP_PLANNER_NO_NETWORK: "1"
+        run: python3 -m unittest tests.test_demo_page -v
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.23.4"
+      - run: npm ci --ignore-scripts
+        working-directory: demo
+      - run: npx playwright install --with-deps "$TEST_BROWSER"
+        working-directory: demo
+      - run: npm test
+        working-directory: demo
+
+  # The upload and the publishing are two jobs. In one job, GitHub sometimes
+  # does not find the upload yet, and running it again cannot repair that
+  # (https://github.com/actions/deploy-pages/issues/451).
+  package:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.repository == 'RZ-Logic/trip-planner-skill'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Take the three published files and nothing else
+        run: |
+          mkdir site
+          cp demo/index.html demo/data.js demo/share.png site/
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deploy

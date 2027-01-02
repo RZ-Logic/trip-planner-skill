@@ -17,6 +17,7 @@ _os.environ["TRIP_PLANNER_CACHE"] = _os.path.join(_TMP, "cache")
 _os.environ.setdefault("TRIP_PLANNER_QUIET", "1")   # no progress lines on stderr (TRIP_PLANNER_QUIET=0 shows them)
 import os
 import re
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -341,7 +342,9 @@ class GuestChargers(unittest.TestCase):
                "24 hours daily; not for public use", "Visitors only", "Hotel guests", "Restricted to employees",
                "Must be a registered guest", "Only available to residents", "Members only", "private use only",
                "Staff and permit holders only", "Guests only, $10 per session", "24 hours daily; for student use",
-               "Employees only Mon-Fri 8am-5pm", "24 hours daily; for Nissan vehicles only")
+               "Employees only Mon-Fri 8am-5pm", "24 hours daily; for Nissan vehicles only",
+               "for patients, and their visitors only", "for customers and/or guests",
+               "staff, students and visitors only")
     OPEN = ("24 hours daily", "", "primarily for client use", "staff have priority", "$25 flat rate",
             "for guest use only or with parking fee", "Mon: 9:00am-5:00pm; Tue: 9:00am-5:00pm",
             "for customer use only; available for non-customer use with permission", "Dealership business hours",
@@ -359,6 +362,16 @@ class GuestChargers(unittest.TestCase):
                        tev.nst(145, name="Plaza", kw=100.0)]
                 r, w = tev.plan_st(sts, 420, self.CAR, 0.8, near=[])
                 self.assertEqual([s["name"] for s in r["stops"]][:1], ["Plaza"], w)
+
+    def test_a_long_text_does_not_stop_the_plan(self):
+        """In another process: a pattern that tries every way to split the text would never finish."""
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import ev_charging as ev\n"
+                "print([ev.limited_access({'access_text': s * 400 + 'x'}) for s in %r])"
+                % (["guests and ", "for guests, ", "or private", "a guests, and ", "for staff & ", "not for ",
+                    "ford and ", "member of flo ", "only for a b "],))
+        out = subprocess.run([sys.executable, "-c", code, os.path.dirname(ev.__file__)], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual((out.returncode, out.stderr), (0, b""))
 
     def test_guard_open_ones_stay(self):
         for text in self.OPEN:

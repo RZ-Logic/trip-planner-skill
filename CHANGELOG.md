@@ -68,7 +68,7 @@ and 3.14):
 - **Short ride to the first stop.** Its price now uses both end points, so the out-of-region surcharge and airport
   fees count there too. None is offered between two points of the same airport.
 
-Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1720 now, on Python 3.8
+Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1721 now, on Python 3.8
 and 3.14):
 
 ### Rides, evenings and the last leg

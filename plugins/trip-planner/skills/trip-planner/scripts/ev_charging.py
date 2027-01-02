@@ -444,7 +444,11 @@ def norm_nlr(r):
 # the people a charger may be kept for, one group or several ("patients and visitors")
 _WHO = (r"(?:guests?|clients?|customers?|patrons?|employees?|staff|members?|students?|residents?|tenants?|patients?|"
         r"holders?|fleets?|dealership|workplace|business|private|service cent(?:er|re))")
-_LIST, _WORDS = r"(?:\s*(?:,|/|&|and|or)\s*(?:[\w'-]+\s+){0,2}?%s)*", r"(?:[\w'&/-]+\s+){0,%d}?"
+# 'guests, staff and their visitors'. Each space and each 'and' can be read in one way only, and a list has an end: with
+# two ways to read them a long text has too many ways to be split and the search does not finish
+_LIST = (r"(?:\s*(?:,(?:\s*(?:and|or)\b)?|\band/or\b|/|&|\b(?:and|or)\b)\s*"
+         r"(?:(?!(?:and|or)\b)[\w'-]+\s+){0,2}?%s){0,6}")
+_WORDS = r"(?:[\w'&/-]+\s+){0,%d}?"
 _USE = r"(?:'s)?(?:\s+(?:use|parking|charging|access))*"
 _ANYONE = _WHO[:3] + "visitors?|" + _WHO[3:]
 _LIMITED_RE = re.compile("|".join((

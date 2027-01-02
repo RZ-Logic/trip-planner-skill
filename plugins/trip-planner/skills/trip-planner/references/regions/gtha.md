@@ -255,7 +255,8 @@ charge more when an event lets out, and nobody publishes by how much; the estima
   link is gone). The MobilityDatabase mirror (`mdb-725`, `mdb-1994`) trailed the ArcGIS file by one
   day in August and September 2026, so `gtha.json` lists the mirror first and ArcGIS as the fallback.
 - **Burlington** replaces its file about a month before each service period, so the official URL can
-  miss today. The script falls back to older copies automatically and says so.
+  miss today. The script keeps the file it downloaded before and uses it until it ends, and says so; on a
+  first run it needs the older copy listed in `gtha.json`.
 - **Every feed covers one service period**, often only weeks ahead: the FEEDS line prints the dates of each. If a
   WARNING says a feed has no service on the trip date, its next file has not been published yet: plan that leg on
   the agency's own site.

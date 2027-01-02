@@ -82,7 +82,9 @@ is more than six months old.
   Uber may offer Windsor to Detroit, but no Uber rule was found for any Ontario crossing. From Windsor, the Linq
   tunnel bus leaves 300 Chatham St W about every 2 hours from 06:00 to 23:00 ($15 one way, card only; confirm the
   times). At Niagara Falls, walk over the Rainbow Bridge ($1.25 by tap, charged only toward the US). Everyone
-  needs a passport or another accepted travel document.
+  needs a passport or another accepted travel document. For a trip within Canada the script leaves out the coach
+  and train stops in Detroit, Buffalo and Niagara Falls NY, and a WARNING names those in ride range.
+  Greyhound runs nonstop coaches from Buffalo to Toronto, for somebody ready to cross first.
 
 ## 4. Holidays
 

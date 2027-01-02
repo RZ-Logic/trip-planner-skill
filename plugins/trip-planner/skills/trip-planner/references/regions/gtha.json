@@ -127,7 +127,7 @@
         "min_lon": -79.8926,
         "max_lon": -79.72518
       },
-      "notes": "The official file is replaced about a month before each service period starts, so it can miss today. The script falls back to older copies when a file has no service on the trip date. Older versions: https://mobilitydatabase.org/feeds/gtfs/mdb-724",
+      "notes": "The official file is replaced about a month before each service period starts, so it can miss today. The script keeps the file it downloaded before until that one ends; on a first run it needs an older copy in this list. Older versions: https://mobilitydatabase.org/feeds/gtfs/mdb-724",
       "coverage": {
         "cell_deg": 0.02,
         "built": "2026-10-10",

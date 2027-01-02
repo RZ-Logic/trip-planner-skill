@@ -111,11 +111,11 @@ Riding all the way arrives first (21:35, about $40). A ride to Winston Churchill
 ```text
 $ python scripts/drive_plan.py --origin "43.498757,-79.855987" --dest "43.6453,-79.3806" --arrive-by "2026-10-14 09:00" --stay-hours 9 --car "2022 Toyota Corolla"
 CAR        2022 Toyota Corolla: 7.9 city / 6.2 hwy L/100 km, regular (NRCan 2022 rating, median of 9 variants)
-ROUTES
+ROUTES     costs are fuel and tolls; parking is extra (see PARKING)
   A. Fastest via 407 ETR (Bronte Rd to Hwy 403, 11 km): 60 km, about 1 h 10 (allow 1 h 40), leave by 07:06, arrive 08:16
      407 ETR eastbound, weekday 07:00 to 09:30 band: $7.75 with a transponder, $13.05 without (+$5 account fee that month)
      fuel ~$7.40 (60 km at 6.6 L/100 km, $1.876/L Toronto West regular, week of 2026-10-05)
-  B. Toll-free via Derry Road West, Hwy 401, Hwy 427, Gardiner Expressway: 56 km, about 1 h 10 (allow 1 h 42), leave by 07:03, arrive 08:13, fuel ~$6.93, total ~$6.93
+  B. Toll-free via Derry Road West, Hwy 401, Hwy 427, Gardiner Expressway: 56 km, about 1 h 10 (allow 1 h 42), leave by 07:03, arrive 08:13, fuel ~$6.93, fuel and tolls ~$6.93
 TRADE-OFF  The 407 lets you leave 3 min later (typical drive about the same) for $18.52 ($370/h). At $30/h of your time: take B (toll-free).
 ARRIVAL    Leave by 07:03 to be at the door by 09:00 (planned on the allow time 1 h 42 + parking 4 + walk 5 + 5 min spare).
 PARKING    near the destination, 9 h stay, parked 08:13 to 18:05 (9 h 52), within 800 m
@@ -150,7 +150,7 @@ The trade-off prices the default case, no transponder: the $13.05 toll, the $5 a
 - **Handoff.** Google Maps, Waze and Apple Maps links that navigate to the chosen lot.
 
 **Coverage.**
-- **Transit:** the Greater Toronto and Hamilton Area (13 working feeds; Grand River Transit is listed but skipped until a current file is available; transfer rules, Uber rate cards) and 48 Ontario getaway destinations, from Grand Bend and Tobermory to Muskoka, Prince Edward County and Niagara. Elsewhere, feeds are discovered automatically, including US cities inside the Ontario boxes (Detroit, Buffalo), which also get a generic ride estimate.
+- **Transit:** the Greater Toronto and Hamilton Area with Waterloo Region (15 feeds; transfer rules, Uber rate cards) and 48 Ontario getaway destinations, from Grand Bend and Tobermory to Muskoka, Prince Edward County and Niagara. Elsewhere, feeds are discovered automatically, including US cities inside the Ontario boxes (Detroit, Buffalo), which also get a generic ride estimate.
 - **Driving:** routes, OpenStreetMap parking and weather support trips beyond Ontario. Charger data covers the US and Canada (NLR, queried with `country=all`). The 407 model, fuel prices, city parking data and curated tourist parking are Ontario.
 
 ---
@@ -167,7 +167,7 @@ From a home in Milton (the address is not published), October 2026, except the E
 | **Milton to Bay St, arrive by 09:00** (drive; the example above, from the stand-in point) | Toll-free, leave by 07:03; the 407 only lets you leave 3 min later, for $18.52. Better: Milton GO, $21.74 there and back against $31.87 driving and parking. |
 | **Milton to the Toronto Island ferry, Sunday** (drive) | The first version ranked a Green P lot first that **closed in 2021**; a manual check caught it. Closed lots are now dropped, possibly closed ones flagged, and stale ones carry a check line. |
 | **Milton to Niagara Falls, Sunday 13:51** (TomTom live) | A 10 min jam showed up about 30 km out, near Burlington. The 407 saved about 16 min each way for $14.85 without a transponder. The agent verified a city lot on Ellen Ave at $12 for 8 h, against $30 at Table Rock. |
-| **Toronto to Ottawa, Equinox EV at 80%** | One stop at a 100 kW FLO charger at km 211, 40 min, about $11.73; arrives with 20%. |
+| **Toronto to Ottawa, Equinox EV at 80%** | One stop at a 100 kW FLO charger at km 211, 30 min, about $8.37; arrives with 20%. |
 | **Milton to Grand Bend, Thanksgiving Monday** | Off-season, so the free Municipal Dr lot 326 m from the door, with the summer rates flagged as not applying. |
 
 ### Drive times against Google

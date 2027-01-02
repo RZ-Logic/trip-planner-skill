@@ -21,8 +21,9 @@ Check the list against the agencies that actually serve both ends of typical tri
 
 For each URL, confirm the file has service on upcoming dates. A plan run prints each feed's date
 range in the `FEEDS` line and a WARNING when a feed has no service on the trip date. Some agencies
-publish the *next* period early (Burlington, Niagara); add an older copy from the catalog's version
-history as a fallback URL.
+publish the *next* period early (Burlington, Niagara). The script keeps the file it downloaded before and
+uses it until it ends, but a first run has none: add an older copy from the catalog's version history as a
+fallback URL.
 
 ## 3. Write `references/regions/<id>.json`
 
@@ -65,7 +66,10 @@ Rules:
   `approx` (optional) is a short caveat for a fare that is one common price on a distance or zone scale
   (rural operators); it prints as `about X (caveat)`. Prefer a route key for a route with its own price.
   Payment keys: `card`, `contactless`, `cash`, `fare`. A missing `contactless` key prices a bank-card tap
-  at the card price; `null` means the agency does not take that payment, and the fare or cash price is used.
+  at the card price; `null` means the agency does not take that payment: the fare or cash price is used, and the
+  fare line says so with the start of the entry's `note`. `pay` (optional) is a few words on how to pay (`exact
+  cash only`, `app or online only`); it is printed after the fare instead, whatever payment was asked for. Give
+  it whenever a payment key is `null`.
 - Region `bbox` decides when the file is used: when the origin is inside it (its rate card, time
   zone and fares lead) or the destination is inside it (its feeds load too). Feed `bbox` (from the
   catalog or the feed's `stops.txt`) decides which feeds load for a trip.
@@ -73,15 +77,16 @@ Rules:
   geocoding (town level) places in another country, so a box may reach across a border. Such ends get feed
   discovery and a generic ride estimate, and final rides from across the border are left out. Without
   `country`, or offline, the box alone decides.
-- `dst_rule` is `north_america`, `eu` or omitted (no daylight saving). It is only used when Python
-  has no time zone database (common on Windows).
-- `ride_pricing.booking_fee_tiers` (optional) is a list of `[max_km, fee]` pairs. Keep `uplift` at
-  1.0 unless real quotes or the operator's published route averages say otherwise (see
 - `across_border` (optional, with `country`): `[{"name", "outline_source", "outline": [[lat, lon], ...]}]`, the
   land on the other side of a border that runs close to this region's stops. On a trip that stays in the country,
   nobody boards or gets off inside an outline (a coach may pass through), and a WARNING names the stops left out.
   Follow the border line closely where stops stand near it, close the shape on the other side, and test it with
   places on both banks. Only stretches where a listed feed has stops across the line need one.
+- `dst_rule` is `north_america`, `eu` or omitted (no daylight saving). It is only used when Python
+  has no time zone database (common on Windows). British Columbia, Alberta and Manitoba stopped changing their
+  clocks in 2026: omit it there, with `utc_std_offset_hours` -7, -6 and -5.
+- `ride_pricing.booking_fee_tiers` (optional) is a list of `[max_km, fee]` pairs. Keep `uplift` at
+  1.0 unless real quotes or the operator's published route averages say otherwise (see
   `sources.md` section 4); one quote is not enough to set it. `trip_fee` (optional) is a flat city fee per
   ride, added outside the minimum fare and the uplift. `wait_save` (optional) is `{"range": [low, high],
   "airport_range": [low, high], "max_km": 90}`: what a wait-longer product costs as a share of the estimate,
@@ -155,19 +160,22 @@ Rules:
   `"assumed": true` on a service means every date of it uses projected times; feed-level
   `"observed_until": "YYYY-MM-DD"` means dates after it use times assumed from the observed schedule;
   `"assumed_dates": [dates]` lists single dates with projected times (holiday patterns); `"assumed_note"`
-  is the short reason the WARNING quotes. A trip whose published times look wrong (faster than the road
-  allows) keeps them and gets a `"check"` note, which the planner shows as a WARNING on any leg of that
-  trip. A region file's top-level `verified` date also warns once it is
-  over six months old.
+  is the short reason the WARNING quotes. `"ended_note"` is one sentence added to the "NO service" warning once
+  the trip date is past the timetable's last day, such as the number to phone when the bus may still run. A trip
+  whose published times look wrong (faster than the road allows) keeps them and gets a `"check"` note, which the
+  planner shows as a WARNING on any leg of that trip. A region file's top-level `verified` date also warns once
+  it is over six months old.
 - `ride_pricing_areas`: ordered `[{"name", "boxes": [bbox, ...], "pricing": {rate card}}]`; the first area
   holding the pickup prices the ride, and `out_of_area_per_km` applies when the ride ends outside its
   boxes. `ride_pricing_outside`: the card for pickups in no area. `taxi_pricing_default`: `{base,
   per_km}` for places without ride-hail.
 - `ride_areas`: `[{"name", "lat", "lon", "radius_km", "uber": "yes" | "sparse" | "no", "taxis": [{"name",
   "phone", "note"}], "taxi_rate": {base, per_km} | null, "taxi_wait_min": n, "note"}]`: what a ride
-  starting or ending near each place can use. `"uber": "no"` prices first rides from it and final rides to
-  it as a taxi, with no Uber link, and allows 30 minutes for it to arrive (`taxi_wait_min` overrides);
-  `"sparse"` adds a WARNING to book ahead.
+  starting or ending near each place can use. The place where a ride starts decides.
+  `"uber": "no"` prices first and final rides from it as a taxi, with no Uber link, and allows 30 minutes
+  for it to arrive (`taxi_wait_min` overrides); `"sparse"` adds a WARNING to book ahead. A final ride to a
+  `"no"` place is that place's taxi only when it starts in a `"sparse"` place, or in one that no area and
+  no `ride_pricing_areas` box covers; otherwise it is ride-hail, with a WARNING about the way back.
 - `tools/build_coverage.py` builds the stop maps (and boxes for hand-entered feeds); re-run it after
   changing feeds.
 
@@ -191,14 +199,15 @@ chargers in the US and Canada (NLR, queried with `country=all`). These files mak
   there and not on rural roads.
 - `references/driving/tolls.json`: the 407 ETR model (zone, direction and time band, priced at the
   entry time) and border bridges and tunnels, with a price per direction and a `canada_side`/`us_side`
-  style pair of points to tell the direction. Other toll roads are not read from this file: the
-  planner flags them as unpriced, and pricing one needs code in `tolls.py`.
+  style pair of points to tell the direction. Other toll roads are flagged as unpriced when the
+  engine marks them, or when `unpriced_tolls` lists them by position; pricing one needs code in `tolls.py`.
 - `references/driving/costs.json` `fuel`: a fuel price source and market coordinates (outside
   Ontario the user passes `--fuel-price`).
 - `references/driving/parking.json` `city_layers`: open-data parking layers that answer an ArcGIS
   near-point query, with field mappings to the normalized rule (see `parking.py`).
 - `references/driving/parking-places-*.json`: hand-checked tourist spots. Record the season, the
-  free lots, the reservation rules, and lots located from OSM, never guessed. Put lot hours and
+  free lots, the reservation rules, and lots located from OSM, never guessed. Give every priced place (or
+  lot) a `rate_year`, and a `rate_until` date when the operator says how long the price is valid. Put lot hours and
   no-overnight rules in the lot's rule as `no_parking` (for example
   `"no_parking": [{"days": [0, 1, 2, 3, 4, 5, 6], "hours": ["00:00", "06:00"], "all_days": true}]`;
   `"days"` defaults to Monday to Friday, `"all_days": true` keeps it on holidays, and

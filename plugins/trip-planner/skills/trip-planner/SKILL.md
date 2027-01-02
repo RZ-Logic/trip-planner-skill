@@ -48,7 +48,8 @@ Get, or assume and state:
 - Origin and destination as `lat,lon` when you can (look addresses up in a map or places tool first:
   free geocoders often find only the street for suburban house numbers, which moves the hubs in range).
 - When: now, depart at, or arrive by, in local time. Pass a full `YYYY-MM-DD HH:MM` for any future
-  time; `--depart now` is fine for now.
+  time, on the 24-hour clock (`PM`, a `Z` or an offset is refused); `--depart now` is fine for now. Give
+  `--depart` or `--arrive-by`, not both.
 - Priority: cheapest, fastest, or balanced (default).
 - Constraints: luggage, mobility, max walking, ride app, and how they pay fares (fare card,
   contactless bank card, or cash).
@@ -74,13 +75,16 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/trip_hubs.py --origin "ORIGIN" --dest "DESTI
   elsewhere (US border cities such as Buffalo and Detroit too) the script discovers local feeds in the
   MobilityDatabase catalog (`--discover` lists them, `--feed id=URL` adds one; see
   `references/adding-a-region.md`).
-- **Long trips** (from 50 km) add intercity and rural service from `ontario.json`. From 60 km the
-  window grows with the drive (up to 9 h, `--max-hours`) and plans ending with a ride from a stop short
-  of the destination are listed (`--final-ride on|off`). If nothing is found, rerun 1 to 2 hours
-  earlier: rural places often have one coach a day.
+- **Long trips** (from 50 km) add intercity and rural service from `ontario.json`. From 60 km the window grows with
+  the drive (up to 9 h; `--max-hours` sets it, at most 48) and plans ending with a ride from a stop short of the
+  destination are listed (`--final-ride on|off`). Shorter trips list them too when no transit gets to the door in the
+  window, or only with a long walk (a suburb in the evening). If nothing is found, rerun 1 to 2 hours earlier: rural
+  places often have one coach a day.
 - `--crosscheck` (optional, up to 4 calls to the free Transitous router) adds a second opinion; use it
   only when options are close or the data looks doubtful. `--json` is machine-readable; `--all` lists
-  every hub with service. Feeds are cached for 3 days.
+  every hub with service. Feeds are cached for 3 days; one that ended before the trip date is downloaded
+  again after an hour, and `--refresh` downloads them all. When an agency publishes its next timetable early,
+  the earlier download is kept and used until it ends, and a WARNING says so.
 - **`NETWORK BLOCKED`**: the sandbox cannot reach the timetable hosts, the routing hosts or both (not an
   address problem). Ask the user to allow the listed domains (`--check-network` re-checks) and meanwhile
   use the manual method (end of Step 3). With `lat,lon` and `--routing estimate`, a trip whose timetables
@@ -97,52 +101,60 @@ Read the output in this order:
    months old. Each is a gap to close in Step 2 or to disclose.
    `NOT SHOWN` counts hubs left out past `--top` (`--top N` lists them) or on the same vehicle as a
    listed hub at no lower ride + fare total beyond the 5% margin of item 5 (`--all` lists them, with
-   fares).
+   fares). A second `NOT SHOWN` line counts the plans that finish with a ride and were left out, with the
+   reason; look up a fare it says is not known, as that plan may be the cheapest.
 3. `BASELINE`: ride all the way; transit only, with its fare, a "ride to that stop instead of walking"
    price, and sometimes "or ride to HUB instead" (a short ride to the same coach or train, often the
    best plan). Between the two, when they apply: `PICKUP` and `DROP-OFF` (an airport's ride-hail fee, already
    in the prices; where to meet the car; a pickup point a walk away without the fee) and `TOLL` (the 407 toll:
    not in our estimate, but already in the app's price when its route uses the 407, so never add it to a quote).
 4. `NOTE no ride ... gains ...`: recommend transit only, unless riding all the way gains a lot and the
-   user values time.
-5. `BEST TRADE-OFFS`: no other hub is both cheaper in ride + fare and earlier (totals within 5% of the
-   ride-all cost, at least 1 unit, count as equal; a fare that is unknown or approximate counts as
-   at least the dearest exact one among hubs cheaper than riding all the way). Hubs whose ride + fare saves less than 20% of riding all the way
-   are hidden (`--min-saving`). `OTHER HUBS` below it: the next fastest hubs (arrive-by: the latest to
-   leave), one per vehicle. A hub above is no slower and costs no more beyond that 5%, so they are
-   alternatives, not the pick. If neither section appears, the WARNINGs say why; answer from the
-   baselines and the NOTE.
+   user values time. When the NOTE points to `FINISH WITH A RIDE`, weigh that plan against transit only.
+5. `BEST TRADE-OFFS`: no other hub is both cheaper in ride + fare and earlier (totals within 5% of the ride-all cost,
+   at least 1 unit, count as equal; a fare that is unknown or approximate counts as at least the dearest exact one
+   among hubs cheaper than riding all the way). Of two options within 3 minutes and equal in cost, the one with fewer
+   vehicles is listed. Hubs whose ride + fare saves less than 20% of riding all the way are hidden (`--min-saving`).
+   `OTHER HUBS` below it: the next fastest hubs (arrive-by: the latest to leave), one per vehicle. A hub above is no
+   slower and costs no more beyond that 5%, so they are alternatives, not the pick. If neither section appears, the
+   WARNINGs say why; answer from the baselines and the NOTE.
 6. Per option: `book by` (latest time to request the ride), `board`, `ARRIVE`, ride, fare and total,
    legs with route and headsign (branch and direction), `backup if missed` (arrive-by: `safer earlier
-   option`), sometimes `STRETCH` (under 3 minutes of slack), and check links.
-7. `FINISH WITH A RIDE`: transit to a drop point, then Uber or a local taxi (with phone numbers where
-   ride-hail is sparse). Lead with one when nothing reaches the door by transit. A WARNING names
-   coach or train stops near the destination that were not tried.
+   option`), sometimes `STRETCH` (under 3 minutes of slack), and check links. `(+1d)` is the day after
+   the one the times count from: the travel date or, for a deadline whose plan can start the evening
+   before, the day named in the line under `WHEN`.
+7. `FINISH WITH A RIDE`: transit to a drop point, then Uber or a local taxi, whichever serves the drop
+   point (with phone numbers where ride-hail is sparse), ranked on both rides + fare like item 5. Lead
+   with one when nothing reaches the door by transit. WARNINGs name coach or train stops near the
+   destination that were not tried, say why no such plan is listed, and say when there may be no ride
+   back: arrange the return before they leave.
 8. `SECOND OPINION`: Transitous's best trip from the origin and each top hub, `agrees` (within 3
-   minutes) or the difference. Compare routes before recommending against it, and keep its link to
+   minutes) or the difference. When it has no trip in the window, a WARNING says when its first one leaves
+   (arrive-by: its last). Compare routes before recommending against it, and keep its link to
    https://transitous.org/sources/ when you quote it.
 9. `SOURCES`: the OpenStreetMap credit for geocoding, driving times and station parking, and the
    licence page of each discovered feed that loaded.
 
 The plan uses the region's pickup wait (printed on `RIDE COST MODEL`; none with `--access car`; from a
-place the region file marks as having no ride-hail, the first ride is a local taxi with a 30 minute wait
-and no Uber link, and a WARNING lists the taxis) and a 3 minute margin (5 with `--access car`) at the hub
+place the region file marks as having no ride-hail, a first or last ride is a local taxi with a 30 minute
+wait and no Uber link, and a WARNING lists the taxis) and a 3 minute margin (5 with `--access car`) at the hub
 and before a deadline. STRETCH connections are a bonus, never the plan. If the top option's `book by`
 is the current minute, lead with its backup (depart) or the option with the most time left to book
 (arrive-by).
 
 ## Step 2: Close the gaps timetables cannot see
 
-- **Missing feeds.** If a WARNING says a feed failed, is missing or has no service on the date, use
-  the agency's own schedules. In commuter towns it often runs the express bus into the city, which can
-  beat every ride option.
+- **Missing feeds.** If a WARNING says a feed failed, is missing, has no service on the date or misses the trips
+  around midnight, use the agency's own schedules. If it says an earlier file or another copy was used, confirm the
+  chosen trip with the operator. In commuter towns it often runs the express bus into the city, which can beat every
+  ride option.
 - **On-demand transit** is almost never in timetable data. The region notes list known services;
   elsewhere search `"TOWN" on-demand transit`, and offer it as a cheaper first leg when zone and hours fit.
 - **Fares.** Where the region file has transfer rules (the GTHA does), transfers are already applied
   and each free leg says why; check the conditions it names (same card or wallet, a paper transfer for
   cash, time windows). A fare ending `(before transfer discounts)` has not had them applied: check the
   region notes or the agency's transfer page before quoting a total. A fare shown as `about X (...)` is
-  one point on a distance or zone scale: quote the range.
+  one point on a distance or zone scale: quote the range. Words on payment after a fare (`cash price, no card
+  price listed: ...`, `exact cash only`) mean the operator may not take the payment asked for: pass them on.
 - **Live disruptions:** the operator's service alerts for the chosen route.
 - **Rural and seasonal service:** read the destination's section in `ontario.md` (seasons, days,
   holidays, booking, the last bus back). Confirm hand-entered timetables on the operator's site; a leg
@@ -187,7 +199,7 @@ Always include:
 - The exact hub name for the ride app (at an airport the door and zone), and the route plus headsign to board.
 - How to pay the transit leg. Card transfer discounts need the same eligible card or wallet on every
   leg; cash and paper transfers follow the rule the output names. Some operators take no bank-card taps
-  or have no card readers (the region notes say which).
+  or have no card readers (the fare line and the region notes say which).
 - The backup departure if they miss the planned one.
 - Coverage: "checked N hubs within X km using FEEDS".
 - Gaps: agencies without data, on-demand services not checked, prices that are estimates.
@@ -222,16 +234,17 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/drive_plan.py --origin "ORIGIN" --dest "DEST
   priced when needed, EV mode for an electric car); `--save-car` keeps it. If they would rather not say,
   state the `CAR` line's assumption and the trip's L/100 km. For an EV also ask the battery percent
   (`--soc`). Never quote an assumed fuel cost as the user's.
-- **`ROUTING`:** without `TOMTOM_API_KEY` the times are free-flow times scaled by a time-of-day model,
-  not live traffic. Say so; tell the user to check Google Maps' live time before leaving and use the
-  top of its "typically X to Y min" range for a deadline. With TomTom the 407 appears only when its
-  fastest route uses it; if asked about the 407, rerun with `--provider valhalla` to compare.
+- **`ROUTING`:** without `TOMTOM_API_KEY` the times are free-flow times scaled by a time-of-day model, not live
+  traffic. Say so (the same for "TomTom typical traffic ... not live"); tell the user to check Google Maps' live time
+  before leaving and use the top of its "typically X to Y min" range for a deadline. With TomTom the 407 appears only
+  when its fastest route uses it; if asked about the 407, rerun with `--provider valhalla` to compare.
 - **`TRADE-OFF`** recommends at a stated value of time (`--value-of-time`, default $30/h). Quote its
   minutes and dollars with their basis: leaving at a time, "the 407 saves N min" of typical driving;
   arrive-by, "the 407 lets you leave N min later" with the typical-drive difference in brackets (never
   turn a later leave-by into a claim that the drive is N minutes shorter); arrive-by round trip, the
   combined figure the output names. If a route has an "unpriced toll" note or WARNING, its total leaves
-  those tolls out: say so, and never call that route the cheapest.
+  those tolls out: say so, and never call that route the cheapest. If it says a route "is ruled out", give the
+  reason; if "it is past every leave-by time", say how late each route would be (`WARNINGS`).
 - **`ARRIVAL`** has the leave-by time: the "allow" drive (a conservative planning allowance, not a
   measured on-time rate), finding parking, the walk, charging stops and 5 minutes spare.
 - **`PARKING`** lists up to five lots (eight in `--json`): fits the stay, then within the walk limit,
@@ -261,7 +274,8 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/drive_plan.py --origin "ORIGIN" --dest "DEST
   access hours; give a return backup.
 - **`CHARGING`** (EV): each stop's charger, power, minutes and cost estimate, any top-up for the drive
   home, chargers near the destination. Prices are network estimates unless the station lists one. If it
-  says "assumed", the 90% start default was used: say so or ask.
+  says "assumed", the 90% start default was used: say so or ask. Pass on a first stop reached below the
+  reserve, any "listed access" hours, and the plug a WARNING says was assumed.
 - **`INCIDENTS`**: Toronto road closures on the route. Highway closures need an Ontario 511 key; without
   one, tell the user to check 511on.ca before leaving.
 - **`LINKS`** navigate to the chosen lot (avoid-tolls version for the toll-free route, a via point for a

@@ -41,7 +41,7 @@ import urllib.parse
 import urllib.request
 import zipfile
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 USER_AGENT = "trip-planner-skill/%s (open-source agent skill; github.com/RZ-Logic)" % VERSION
 INF = 10 ** 9
 HERE = os.path.dirname(os.path.abspath(__file__))

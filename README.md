@@ -16,7 +16,7 @@
   <a href="https://agentskills.io"><img src="https://img.shields.io/badge/Agent_Skills-standard-7C3AED?style=for-the-badge" alt="Agent Skills standard"/></a>
   <img src="https://img.shields.io/badge/Runs_in-Claude_%7C_Codex-D97706?style=for-the-badge" alt="Runs in Claude and Codex"/>
   <img src="https://img.shields.io/badge/API_keys-optional-0EA5E9?style=for-the-badge" alt="API keys optional"/>
-  <img src="https://img.shields.io/badge/Status-v1.0.0-orange?style=for-the-badge" alt="Status v1.0.0"/>
+  <img src="https://img.shields.io/badge/Status-v1.1.0-orange?style=for-the-badge" alt="Status v1.1.0"/>
 </p>
 
 <p align="center">
@@ -192,7 +192,7 @@ Calibration off is today's model without the per-road-class calibration (the 407
 
 ### Review record
 
-Before shipping, each release was reviewed by fresh-context reviewer agents (separate sessions with no part in the build) or an outside GPT review, and agent findings were re-checked by a verifier before anything was fixed. The latest review, of v0.9.9 for v1.0.0, was an outside AI review (Muse) of 173 claims, each checked against the code by verifiers. The 11 false claims (6%) were not applied, and every issue found real was fixed, each test first. Two data notes need new source data rather than code; the changelog names them, with the items still partly open from v0.9.9. [`CHANGELOG.md`](CHANGELOG.md) lists each release and its review. Code findings each have a regression test; the suite runs offline with no API keys, and CI fails any test run that tries the network.
+Before shipping, each release was reviewed by fresh-context reviewer agents (separate sessions with no part in the build) or an outside GPT review, and agent findings were re-checked by a verifier before anything was fixed. The latest review, for v1.1.0, ran every part of the planner on January 2027 trips: reviewers with one area each, then separate agents that tried to disprove what they reported. 74 findings held. 71 are fixed, and three are partly fixed because they wait on details that are not published yet: Orangeville's 2027 timetable file, which January days cost more at the Niagara Parks lots, and how Cobourg charges its night permit. Two outside reads of the v1.0.0 fixes (Codex and Muse) came before it, and the bugs they found are fixed too. [`CHANGELOG.md`](CHANGELOG.md) lists each release and its review. Code findings each have a regression test; the suite runs offline with no API keys, and CI fails any test run that tries the network.
 
 ---
 

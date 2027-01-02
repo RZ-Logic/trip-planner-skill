@@ -2988,6 +2988,22 @@ def pair_fare(pairs, a, b):
     return None
 
 
+def pay_text(entry, payment, used):
+    """How to pay a curated fare, for the fare line: the entry's own "pay" words. Without them, when the price is not
+    the one of the payment asked for (used: the key it came from), that and the start of the entry's note: a missing
+    card price alone does not mean cash only. None when there is nothing to say."""
+    if entry.get("pay"):
+        return entry["pay"]
+    if used in (payment, "fare") or (payment == "contactless" and used == "card" and "contactless" not in entry):
+        return None
+    note, name = entry.get("note") or "ask the operator how to pay", {"contactless": "bank-card tap"}
+    ends = [m.start() for m in re.finditer(r"[;.](?= |$)", note[:120])
+            if note.count("(", 0, m.start()) == note.count(")", 0, m.start())]   # whole clauses only
+    if len(note) > 120 or ends and ends[-1] == len(note) - 1:
+        note = note[:ends[-1]] if ends else note[:120].rsplit(" ", 1)[0] + "..."
+    return "%s price, no %s price listed: %s" % (name.get(used, used), name.get(payment, payment), note)
+
+
 def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules=None, day=None):
     """Sum fares by feed group. The region's curated flat fare wins when present (charged once per
     consecutive group; a route with its own price is a group of its own); otherwise the feed's GTFS fare
@@ -3014,7 +3030,7 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             groups.append((lg["feed"], [lg], routed))
     total, cur, parts, complete, mixed = 0.0, None, [], True, False
     for feed, glegs, _routed in groups:
-        price, source, understood, approx = None, None, True, None
+        price, source, understood, approx, how = None, None, True, None, None
         by_route = [(flat or {}).get("%s %s" % (lg["agency"], lg["route"])) for lg in glegs]
         # a route-level price ("Niagara Region Transit 602") wins when every leg of the group has one
         f = by_route[0] if all(by_route) else ((flat or {}).get(feed) or (flat or {}).get(glegs[0]["agency"]))
@@ -3024,12 +3040,14 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             # fare or cash price
             tries = ([payment] + (["card"] if payment == "contactless" and "contactless" not in f else [])
                      + ["fare", "cash", "card"])
+            entry = f
             if f.get("pairs"):   # fares by station pair (UP Express), either direction; unlisted pair = unknown
                 f = dict(pair_fare(f["pairs"], glegs[0]["from"], glegs[-1]["to"]) or {}, currency=f.get("currency", ""))
-            amount = next((f[k] for k in tries if f.get(k) is not None), None)
-            if amount is not None:
-                price, source = (float(amount), f.get("currency", ""), ""), "region table, %s" % payment
+            used = next((k for k in tries if f.get(k) is not None), None)
+            if used:
+                price, source = (float(f[used]), f.get("currency", ""), ""), "region table, %s" % used
                 approx = f.get("approx")   # one common price on a distance or zone scale (rural operators)
+                how = pay_text(dict(entry, **f), payment, used)
         model = net.fares.get(feed)
         if price is None and model:
             price, understood = gtfs_group_fare(model, glegs, net.stop_zone)
@@ -3047,12 +3065,14 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             parts[-1]["transfers_unknown"] = True   # fare_text adds "(before transfer discounts)"
         if approx:
             parts[-1]["approx"] = approx   # fare_text prints "about X (approx)"
+        if how:
+            parts[-1]["pay"] = how
     if rules:
         apply_transfers(parts, rules, payment, day)
     for p in parts:
         full = p.pop("fare")
         charged = p.pop("charged", full)
-        approx = p.pop("approx", None)
+        approx, how = p.pop("approx", None), p.pop("pay", None)
         for k in ("depart", "first_stop", "last_stop", "routes", "window_from", "issuer", "issuer_agency", "paper",
                   "refunded", "window_src"):
             p.pop(k, None)
@@ -3074,6 +3094,8 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             p["full_fare"] = round(full, 2)
         if approx and p["fare"]:   # a free leg has no scale to show
             p["approx"] = approx
+        if how and p["fare"]:
+            p["pay"] = how
         if p.get("note") is None:
             p.pop("note", None)
     if not parts:
@@ -5087,11 +5109,22 @@ def plan(args):
         crosscheck = {"source": "Transitous (transitous.org, non-commercial, best effort)", "transit_only": None,
                       "hubs": [], "attribution": TRANSITOUS_SOURCES_URL}
 
-        def ask(point, at, by):
+        outside = []   # per start without a trip in the window: the nearest one Transitous has
+
+        def ask(point, at, by, start):
             its, how = transitous(point, (d_lat, d_lon), at, by, tzname, region)
             crosscheck["timezone_from"] = how
             inside = [i for i in its if lo_ok <= i["arrive_dt"] <= hi_ok]
-            if its and not inside:
+            # trips that all start after the time asked, or all end before the deadline, are real trips too late or
+            # too early for this one; anything else outside the window points to the clock
+            if its and not inside and how != "machine clock" and (
+                    all(i["arrive_dt"] < lo_ok for i in its) if by else
+                    all(i["depart_dt"] >= at and i["arrive_dt"] > hi_ok for i in its)):
+                i = (max if by else min)(its, key=lambda i: i["depart_dt"])
+                outside.append("from %s its %s leaves %s and arrives %s" % (
+                    start, "last" if by else "first", i["depart_dt"].strftime("%a %H:%M"),
+                    i["arrive_dt"].strftime("%a %H:%M")))
+            elif its and not inside:
                 warnings.append("Transitous answers fall outside the requested time window (time zone problem?); "
                                 "they were not compared.")
             return inside
@@ -5122,8 +5155,8 @@ def plan(args):
 
         try:
             # depart mode: our transit only leaves after the walk plus safety_s; Transitous adds its own walk
-            b = pick(ask((o_lat, o_lon), goal if arrive_by else depart + dt.timedelta(seconds=safety_s), arrive_by),
-                     arrive_by)
+            b = pick(ask((o_lat, o_lon), goal if arrive_by else depart + dt.timedelta(seconds=safety_s), arrive_by,
+                         "the origin"), arrive_by)
             ours_b = transit_only["legs"][0]["depart"] if transit_only and transit_only["legs"] else None
             v = verdict(b, ours_b, transit_only["arrive"]) if transit_only else (
                 "no itinerary found" if b is None else "Transitous found one; this data did not")
@@ -5133,12 +5166,16 @@ def plan(args):
         for o in (pareto + runners)[:3]:
             try:
                 at = goal if arrive_by else to_dt(o["board"]) - dt.timedelta(minutes=2)
-                b = pick(ask((o["hub_lat"], o["hub_lon"]), at, arrive_by), arrive_by)
+                b = pick(ask((o["hub_lat"], o["hub_lon"]), at, arrive_by, o["hub"]), arrive_by)
                 crosscheck["hubs"].append({"hub": o["hub"], "transitous": summary(b),
                                            "ours": {"board": fmt_t(o["board"]), "arrive": fmt_t(o["arrive"])},
                                            "verdict": verdict(b, o["board"], o["arrive"])})
             except Exception as e:  # noqa: BLE001
                 warnings.append("Transitous cross-check from %s failed: %s" % (o["hub"], e))
+        if outside:
+            warnings.append("Transitous found no trip in the time window: %s.%s" % (
+                "; ".join(outside), " Check the trips in this answer on the operator's own schedule."
+                if transit_only or options else ""))
         flagged = [h["hub"] for h in crosscheck["hubs"] if "check its route" in h["verdict"]]
         if crosscheck["transit_only"] and "check its route" in crosscheck["transit_only"]["verdict"]:
             flagged.append("transit only")
@@ -5260,10 +5297,10 @@ def fare_text(o, cur_ride, has_region, rules_on=False):
         for p in known:
             if p.get("note") and not p["fare"]:
                 each.append("%s %s" % (p["agency"], p["note"]))
-            elif p.get("approx"):   # one point on a distance or zone scale
-                each.append("%s about %.2f (%s)" % (p["agency"], p["fare"], p["approx"]))
-            else:
-                each.append("%s %.2f" % (p["agency"], p["fare"]))
+            else:   # approx: one point on a distance or zone scale; pay: how this operator is paid
+                more = "; ".join(p[k] for k in ("approx", "pay") if p.get(k))
+                each.append("%s %s%.2f%s" % (p["agency"], "about " if p.get("approx") else "", p["fare"],
+                                             " (%s)" % more if more else ""))
         about = "about " if any(p.get("approx") for p in known) else ""
         curs = []   # free transfer legs carry no currency
         for p in known:
@@ -5393,7 +5430,7 @@ def render(res):
     car = res.get("access") == "car"
     out = []
     out.append("TRIP  %s  ->  %s" % (res["origin"]["label"], res["destination"]["label"]))
-    out.append("WHEN  %s (%s)   region: %s   %s radius: %s km   search window %s h   fares at %s rates"
+    out.append("WHEN  %s (%s)   region: %s   %s radius: %s km   search window %s h   fares at %s rates where taken"
                % (res["depart"], res.get("timezone") or "local time", res["region"] or "none",
                   "drive" if car else "ride", res["radius_km"], res.get("window_h", "?"), res.get("payment", "card")))
     out.append("FEEDS  " + "; ".join("%s (%s..%s%s)" % (f["name"], f["service_from"], f["service_to"],

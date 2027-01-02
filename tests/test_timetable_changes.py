@@ -18,6 +18,7 @@ _os.environ["TRIP_PLANNER_CACHE"] = _os.path.join(_TMP, "cache")
 _os.environ.setdefault("TRIP_PLANNER_QUIET", "1")   # no progress lines on stderr (TRIP_PLANNER_QUIET=0 shows them)
 import datetime as dt
 import io
+import json
 import os
 import shutil
 import sys
@@ -31,7 +32,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_engine import hms, pin_clock, th  # noqa: E402  (test_engine adds the scripts folder)
-from test_review_gtfs import BASE, feed, ok_network, run  # noqa: E402
+from test_review_gtfs import BASE, feed, run  # noqa: E402
 
 _CLOCK = pin_clock()   # Mon 2026-10-12 12:00 in Toronto
 URL, MIRROR = "https://agency.example/gtfs.zip", "https://mirror.example/gtfs.zip"
@@ -73,7 +74,11 @@ class Web:
     """Answers downloads from `pages` (url -> file, or an exception) and counts them."""
 
     def __init__(self, pages):
-        self.pages, self.asked = pages, []
+        self.pages, self.asked, self.errors = pages, [], []
+
+    def close(self):
+        for e in self.errors:
+            e.close()
 
     def __call__(self, req, *a, **k):
         url = req.full_url
@@ -81,6 +86,7 @@ class Web:
         page = self.pages.get(url)
         if page is None:
             page = urllib.error.HTTPError(url, 404, "Not Found", {}, io.BytesIO(b""))
+            self.errors.append(page)
         if isinstance(page, Exception):
             raise page
         return Reply(body(page))
@@ -92,6 +98,7 @@ class Downloads(unittest.TestCase):
     def setUp(self):
         self.cache = tempfile.mkdtemp(dir=_TMP)
         self.web = Web({})
+        self.addCleanup(self.web.close)
         for p in (mock.patch.dict(os.environ, {"TRIP_PLANNER_CACHE": self.cache}),
                   mock.patch.object(th.urllib.request, "urlopen", self.web)):
             p.start()
@@ -777,6 +784,57 @@ class ArriveByDay(Downloads):
         res = self.plan(["--arrive-by", "2026-10-18 11:00", "--max-hours", "12"], urls=(URL, MIRROR))
         self.assertEqual(res["feeds"][0]["service_from"], "2026-10-18")
         self.assertEqual(res["transit_only"]["arrive"], hms(34, 30))
+
+
+# --------------------------------------------------------------------------------------------- second opinion
+
+class SecondOpinionOutsideTheWindow(unittest.TestCase):
+    """Transitous answers with its next trips, however late: when none fits, the warning says when its nearest one
+    runs, and blames the clock only for answers the time asked for cannot explain."""
+
+    def go(self, when, *trips):
+        """A plan with one bus, 21:20 to 21:40 on 15 October; trips: (start, end) of Transitous' answers, in UTC."""
+        its = [{"legs": [{"mode": "BUS", "agencyName": "Night Bus", "routeShortName": "9", "startTime": a + ":00Z",
+                          "endTime": b + ":00Z", "from": {"name": "A"}, "to": {"name": "C"}}]} for a, b in trips]
+        p = daily("20260901", "20261231", ("t1", "21:20:00", "21:40:00"))
+        with mock.patch.object(th, "http_get", return_value=json.dumps({"itineraries": its}).encode()):
+            res = run(ENDS + ["--feed", "t=" + p, "--crosscheck", "--max-hours", "4"] + BASE + when)
+        return res, [w for w in res["warnings"] if "Transitous" in w]
+
+    def test_only_trips_of_the_next_morning(self):
+        res, w = self.go(["--depart", "2026-10-15 21:00"], ("2026-10-16T07:00", "2026-10-16T13:33"),
+                         ("2026-10-16T05:24", "2026-10-16T11:53"))
+        self.assertEqual(len(w), 1, w)   # one line, however many hubs were asked
+        self.assertIn("from the origin its first leaves Fri 01:24 and arrives Fri 07:53", w[0])
+        self.assertNotIn("time zone", w[0])
+        self.assertIn("operator's own schedule", w[0])
+        self.assertEqual(res["crosscheck"]["transit_only"]["verdict"], "no itinerary found")
+
+    def test_arrive_by_only_trips_of_the_day_before(self):
+        _res, w = self.go(["--arrive-by", "2026-10-15 22:00"], ("2026-10-14T20:00", "2026-10-14T20:40"),
+                          ("2026-10-14T22:10", "2026-10-14T22:50"))
+        self.assertEqual(len(w), 1, w)
+        self.assertIn("from the origin its last leaves Wed 18:10 and arrives Wed 18:50", w[0])
+        self.assertNotIn("time zone", w[0])
+
+    def test_trips_before_the_time_asked_still_point_to_the_clock(self):   # guard
+        _res, w = self.go(["--depart", "2026-10-15 21:00"], ("2026-10-15T20:00", "2026-10-15T20:40"))
+        self.assertTrue(w and all("time zone problem?" in x for x in w), w)
+
+    def test_trips_after_the_deadline_still_point_to_the_clock(self):   # guard
+        _res, w = self.go(["--arrive-by", "2026-10-15 22:00"], ("2026-10-16T04:00", "2026-10-16T04:40"))
+        self.assertTrue(w and all("time zone problem?" in x for x in w), w)
+
+    def test_a_guessed_clock_is_still_questioned(self):   # guard
+        real = th.transitous
+        with mock.patch.object(th, "transitous", lambda *a: (real(*a)[0], "machine clock")):
+            _res, w = self.go(["--depart", "2026-10-15 21:00"], ("2026-10-16T05:24", "2026-10-16T11:53"))
+        self.assertTrue(w and all("time zone problem?" in x for x in w), w)
+
+    def test_a_trip_in_the_window_is_compared(self):   # guard
+        res, w = self.go(["--depart", "2026-10-15 21:00"], ("2026-10-16T01:20", "2026-10-16T01:40"),
+                         ("2026-10-16T05:24", "2026-10-16T11:53"))
+        self.assertEqual((w, res["crosscheck"]["transit_only"]["verdict"]), ([], "agrees"))
 
 
 if __name__ == "__main__":

@@ -286,5 +286,94 @@ class OutsideTextStaysInItsLine(unittest.TestCase):
         self.no_forged_line(txt)
 
 
+# ------------------------------------------------------------------------------------------------- how to pay
+
+class PaymentNotTaken(unittest.TestCase):
+    """When an operator does not take the payment asked for, the fare line names the payment its price is for."""
+    COACH = {"card": None, "contactless": None, "cash": 20.0, "currency": "CAD",
+             "note": "Zone fares $5-$20, exact cash only; $20 is the long trip."}
+
+    def fare(self, entry, payment="card", stops=("A", "B")):
+        class Net:
+            fares, fare_urls, stop_zone = {}, {}, [""]
+        legs = [{"type": "ride", "feed": "c", "agency": "Coach", "route": "1", "depart": 36000, "arrive": 39600,
+                 "from": stops[0], "to": stops[1]}]
+        total, cur, parts, complete = th.journey_fare(Net, legs, {"Coach": entry}, payment)
+        txt = th.fare_text({"transit_fare": total, "fare_currency": cur, "fare_parts": parts,
+                            "fare_complete": complete}, "CAD", True, rules_on=True)
+        return total, parts[0], txt
+
+    def test_cash_price_for_a_card_trip(self):
+        for payment, word in (("card", "no card price listed"), ("contactless", "no bank-card tap price listed")):
+            with self.subTest(payment=payment):
+                total, part, txt = self.fare(self.COACH, payment)
+                self.assertEqual((total, part["source"]), (20.0, "region table, cash"))
+                self.assertIn("Coach 20.00 (cash price, %s: Zone fares $5-$20, exact cash only" % word, txt)
+                self.assertNotIn("$20 is the long trip.)", txt)
+
+    def test_online_price_for_a_cash_trip(self):
+        _t, part, txt = self.fare({"card": 26.99, "contactless": 26.99, "cash": None, "currency": "CAD",
+                                   "note": "Online only; prices vary"}, "cash")
+        self.assertEqual(part["source"], "region table, card")
+        self.assertIn("(card price, no cash price listed: Online only; prices vary)", txt)
+
+    def test_the_entrys_own_words_win_and_always_show(self):
+        online = {"card": 90.0, "cash": 90.0, "currency": "CAD", "pay": "online booking only", "note": "long"}
+        for payment in ("card", "cash", "contactless"):   # also where the entry repeats its price
+            self.assertIn("Coach 90.00 (online booking only)", self.fare(online, payment)[2])
+        scale = dict(self.COACH, pay="exact cash only", approx="zone fare: $5 to $20")
+        self.assertIn("Coach about 20.00 (zone fare: $5 to $20; exact cash only)", self.fare(scale)[2])
+
+    def test_without_a_note_it_says_to_ask(self):
+        txt = self.fare({"card": None, "cash": 3.0, "currency": "CAD"})[2]
+        self.assertIn("Coach 3.00 (cash price, no card price listed: ask the operator how to pay)", txt)
+
+    def test_a_long_note_is_cut_at_a_whole_clause(self):
+        for note, want in (("One way 15 (child 10; senior 10); exact cash or tickets; " + "booking needed " * 12,
+                            "One way 15 (child 10; senior 10); exact cash or tickets"),
+                           ("word " * 60, ("word " * 24).strip() + "...")):
+            txt = self.fare({"card": None, "cash": 3.0, "currency": "CAD", "note": note})[2]
+            self.assertIn("listed: %s)" % want, txt)
+
+    def test_a_payment_that_is_taken_adds_nothing(self):   # guard
+        city = {"card": 3.3, "cash": 3.35, "currency": "CAD", "note": "two hours"}
+        for entry, payment, want in ((city, "card", "3.30"), (city, "cash", "3.35"), (city, "contactless", "3.30"),
+                                     ({"fare": 4.0, "currency": "CAD", "note": "n"}, "card", "4.00"),
+                                     (self.COACH, "cash", "20.00")):
+            with self.subTest(payment=payment, want=want):
+                _t, part, txt = self.fare(entry, payment)
+                self.assertIn("(Coach %s)" % want, txt)
+                self.assertNotIn("pay", part)
+
+    def test_a_station_pair_table_keeps_the_entrys_words(self):
+        entry = {"pairs": {"A|B": {"card": None, "cash": 9.0}}, "currency": "CAD", "pay": "ticket machine only"}
+        self.assertIn("Coach 9.00 (ticket machine only)", self.fare(entry)[2])
+
+    def test_a_free_transfer_needs_no_payment(self):   # guard
+        class Net:
+            fares, fare_urls, stop_zone = {}, {}, [""]
+        flat = {"Bus": {"card": 3.0, "currency": "CAD"}, "Coach": self.COACH}
+        rules = {"pairs": [{"from": ["Bus"], "to": ["Coach"], "window_min": 120, "payment": ["card"]}]}
+        legs = [{"type": "ride", "feed": f, "agency": f, "route": "1", "depart": t, "arrive": t + 600, "from": "A",
+                 "to": "B"} for f, t in (("Bus", 36000), ("Coach", 37200))]
+        total, _cur, parts, _ok = th.journey_fare(Net, legs, flat, "card", None, rules, dt.date(2026, 10, 15))
+        self.assertEqual((total, parts[1]["fare"]), (3.0, 0.0))
+        self.assertNotIn("pay", parts[1])
+
+    def test_a_whole_plan_says_it(self):
+        region = {"id": "r", "name": "R", "timezone": "America/Toronto", "utc_std_offset_hours": -5,
+                  "dst_rule": "north_america", "country": "CA", "flat_fares": {"Test Transit": self.COACH},
+                  "bbox": {"min_lat": 43, "max_lat": 44, "min_lon": -80, "max_lon": -79}, "feeds": []}
+        argv = ENDS + ["--feed", "t=" + buses(("10:20:00", "10:40:00")), "--depart", "2026-10-15 10:00",
+                       "--no-discover", "--routing", "estimate"]
+        with mock.patch.object(th, "load_regions", return_value=[region]), \
+                mock.patch.object(th, "reverse_place_info",
+                                  return_value={"names": set(), "country": "CA", "state": None}):
+            res, txt = run(argv), run(argv, as_json=False)
+        self.assertEqual(res["transit_only"]["fare_parts"][0]["source"], "region table, cash")
+        self.assertIn("cash price, no card price listed: Zone fares $5-$20, exact cash only", txt)
+        self.assertIn("fares at card rates where taken", txt)
+
+
 if __name__ == "__main__":
     unittest.main()

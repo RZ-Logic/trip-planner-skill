@@ -4232,7 +4232,7 @@ def plan(args):
             final_m = final_ride_radius(od_m, args, force=True)   # a short trip to a place with no stop
         if final_m <= 0:
             raise SystemExit("no transit stop near the destination in the loaded feeds")
-        warnings.append("%s, so every transit plan ends with a ride (see FINISH WITH A RIDE)." % near_txt)
+        warnings.append("%s, so every transit plan ends with a ride." % near_txt)
 
     t = time.time()
     min_change_s = int(args.min_change_min * 60)
@@ -4344,6 +4344,14 @@ def plan(args):
             return ride_cost(pricing, km, sec, ends)
         return km * cpk + (((c or {}).get("parking") or {}).get("cost") or 0.0)
 
+    stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
+                for st in (s0, s1)}
+
+    def hub_reach(s):
+        """How far from the start stop s can be a hub: a rail station just past the radius beats a local stop beside
+        it."""
+        return radius_m * (STATION_RADIUS_FACTOR if s in stations else 1.0)
+
     def reaches_door(sc):
         """Whether the plan will have something to list that ends at the door: a start on foot, or a first ride that
         leaves the saving --min-saving asks for (rough driving times: nothing is routed yet)."""
@@ -4355,8 +4363,10 @@ def plan(args):
         for d, s in sorted((haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s]), s) for s in used
                            if sc.has_service(s)):
             sec, cost = (walk_s(d), 0.0) if d <= args.origin_walk_m else first_ride(d)
-            if d > max(radius_m, args.origin_walk_m) or cost > most:
+            if d > max(STATION_RADIUS_FACTOR * radius_m, args.origin_walk_m) or cost > most:
                 return False
+            if d > max(hub_reach(s), args.origin_walk_m):
+                continue
             lead = int(sec) + safety_s + (0 if d <= args.origin_walk_m else first_wait_s + board_s)
             if arrive_by:
                 ready = (sc.latest_departure(s, target) or (-INF,))[0]
@@ -4382,8 +4392,8 @@ def plan(args):
                                               for s in used) if d <= 2 * dest_m}
             wide_scan = ProfileScan(net, wide, foot, min_change_s, change_at) if len(wide) > len(egress) else scan
             if wide_scan is not scan and reaches_door(wide_scan):
-                warnings.append("nothing gets to the stops within %d m of the destination in the time window; widened "
-                                "to %d m, so transit only ends with a long walk" % (dest_m, 2 * dest_m))
+                warnings.append("no plan worth listing gets to the stops within %d m of the destination in the time "
+                                "window; widened to %d m, so transit only ends with a long walk" % (dest_m, 2 * dest_m))
                 egress, scan, dest_m = wide, wide_scan, 2 * dest_m
         if (not at_door or dest_m > args.dest_walk_m) and final_m <= 0:
             final_m = final_ride_radius(od_m, args, force=True)   # stays 0 with --final-ride off
@@ -4523,13 +4533,10 @@ def plan(args):
 
     # ---- candidate hubs: every served stop within ride radius, clustered
     cand = []
-    stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
-                for st in (s0, s1)}
     for s in used:
         if scan.has_service(s) or any(e["scan"].has_service(s) for e in pick):
             d = haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
-            # a rail station just past the radius beats a local stop beside it
-            if d <= radius_m or (s in stations and d <= STATION_RADIUS_FACTOR * radius_m):
+            if d <= hub_reach(s):
                 cand.append((d, s))
     cand.sort()
     clusters = cluster_stops(net, cand)
@@ -5180,9 +5187,10 @@ def plan(args):
     mixes, late = [], set()   # late: (drop point, arrival of its last vehicle) of plans past the deadline
     if final_m > 0:
         starts = [c for c in clusters if c["ride_source"] != "estimate" or not osrm_ok]
-        walk_start = {"lat": o_lat, "lon": o_lon, "ride_s": 0.0, "ride_km": 0.0, "ride_source": "walk",
-                      "stops": [s for s in used if haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
-                                <= args.origin_walk_m], "walk": True}
+        # on foot each stop is a start of its own: two stops can meet the same last bus at very different fares
+        starts += [{"lat": o_lat, "lon": o_lon, "ride_s": 0.0, "ride_km": 0.0, "ride_source": "walk", "stops": [s],
+                    "walk": True} for s in used
+                   if haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s]) <= args.origin_walk_m]
 
         def final_adjust(e, arr):
             """The final ride starts when the plan gets there, not at the start of the trip (or, arrive-by, one ride
@@ -5193,7 +5201,7 @@ def plan(args):
             return arr - e["ride_s"] + e["ride_free_s"] * f, e["ride_free_s"] * f, f
 
         for k, e in enumerate(pick):
-            for c in starts + [walk_start]:
+            for c in starts:
                 res = best_on(c, e["scan"]) if c.get("walk") else c["fresults"][k]
                 while res:
                     arr = res[3] if arrive_by else res[0]
@@ -5246,11 +5254,24 @@ def plan(args):
                    for o in rankable] + ([(to_time, fare_cost(transit_only, bound))] if transit_only else [])
         at_door = tolerant_front(at_door, lambda x: x[0], lambda x: x[1], 0.0)
 
+        to_door = {}   # trip -> (arrival, at the door with the walk) at each stop near the destination it calls at
+        for c in net.conns if cands else ():
+            if c[6] and c[3] in egress:
+                to_door.setdefault(c[4], []).append((c[1], c[1] + egress[c[3]]))
+
+        def goes_on(m):
+            """Whether the last vehicle of m goes on to the door and is there no later than the ride would be: then
+            nobody gets off for one."""
+            lg = [lg for lg in m["legs"] if lg["type"] == "ride"][-1]
+            return any(arr > lg["arrive"] and there <= m["arrive"] for arr, there in to_door.get(lg["trip_key"], ()))
+
+        aboard = {id(m) for m in cands if goes_on(m)}
+
         def front_of(cost):
-            ok = [m for m in cands if cost(m) <= limit
+            ok = [m for m in cands if cost(m) <= limit and id(m) not in aboard
                   and not any(t <= m["time"] and c <= cost(m) for t, c in at_door)]
-            # equal cost within the same step as the main list; ties: the later one
-            front = tolerant_front(sorted(ok, key=lambda m: -(m["res"][0] if arrive_by else m["res"][2])),
+            # equal cost within the same step as the main list; ties: the one that leaves later
+            front = tolerant_front(sorted(ok, key=lambda m: -m["res"][0 if arrive_by else 3]),
                                    lambda m: m["time"], cost, step)
             return simplest_front(front, ok, lambda m: m["time"], cost, step)
 
@@ -5371,12 +5392,16 @@ def plan(args):
             elif a.get("uber") == "sparse":
                 warnings.append("ride-hail near %s is sparse: book the final ride ahead (Uber Reserve) or call a local "
                                 "taxi (see FINISH WITH A RIDE)." % a.get("name", "the destination"))
-        if (area or {}).get("uber") == "no" and any((m["drop"]["area"] or {}).get("uber") != "no" for m in shown):
+        # easier to get there than away: say so, with the taxis unless the lines above list them
+        there = (area or {}).get("uber")
+        if any((m["drop"]["area"] or {}).get("uber") not in (("no",) if there == "no" else ("no", "sparse"))
+               for m in shown if there in ("no", "sparse")):
             taxis = taxis_text(area)
-            warnings.append("ride-hail can take you to %s, but there is none there, so there may be no ride back: "
-                            "arrange it before you go.%s" % (
-                                area.get("name", "the destination"), "" if area.get("name") in areas else
-                                " Taxis listed: %s." % taxis if taxis else " No taxi is listed for it."))
+            warnings.append("ride-hail can take you to %s, but %s.%s" % (
+                area.get("name", "the destination"),
+                "there is none there, so there may be no ride back: arrange it before you go" if there == "no" else
+                "it is sparse there: arrange the ride back before you go", "" if area.get("name") in areas else
+                " Taxis listed: %s." % taxis if taxis else " No taxi is listed for it."))
 
     if no_transit:
         warnings.append(no_transit + ("; plans that end with a ride get there (see FINISH WITH A RIDE)." if finish else

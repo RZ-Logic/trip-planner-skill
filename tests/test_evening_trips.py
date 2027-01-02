@@ -47,16 +47,18 @@ def tearDownModule():
         p.stop()
 
 
-def feed(stops, buses, fares=None):
+def feed(stops, buses, fares=None, modes=None):
     """A GTFS file. stops: {name: latitude or (latitude, longitude)}; buses: (route, [(stop, "HH:MM"), ...]), one
-    vehicle each (a third item, 1: nobody can board there); fares: {route: price} (a route left out: no fare data)."""
+    vehicle each (a third item, 1: nobody can board there); fares: {route: price} (a route left out: no fare data);
+    modes: {route: GTFS route type}, a bus when left out."""
     p = os.path.join(tempfile.mkdtemp(dir=_TMP), "f.zip")
     trips, times = [], []
     for n, (route, calls) in enumerate(buses):
         trips.append((route, "WK", "%s-%d" % (route, n), calls[-1][0]))
         times += [("%s-%d" % (route, n), c[1] + ":00", c[1] + ":00", c[0], k, c[2] if len(c) > 2 else 0, 0)
                   for k, c in enumerate(calls, 1)]
-    make_feed(p, [(s, s) + (at if isinstance(at, tuple) else (at, LON)) for s, at in stops.items()], trips, times)
+    make_feed(p, [(s, s) + (at if isinstance(at, tuple) else (at, LON)) for s, at in stops.items()], trips, times,
+              modes=modes)
     if fares:
         add_files(p, {"fare_attributes.txt": "fare_id,price,currency_type,payment_method,transfers\n" + "".join(
             "%s,%.2f,CAD,0,0\n" % f for f in sorted(fares.items())),
@@ -206,6 +208,20 @@ class LongWalkAtTheEnd(unittest.TestCase):
         self.assertIsNotNone(warned(res, "1500 m", "widened to 3000 m"))
         self.assertEqual(from_stops(res), ["Junction"])
 
+    def test_a_rail_station_just_past_the_ride_radius_is_a_way_to_the_door(self):
+        # the ride radius is 17.9 km here; rail stations count as hubs up to 1.3 times as far, bus stops do not
+        stops = {"Start": 43.3010, "Station": 43.4660, "Edge": 43.5100, "Door St": 43.5290}
+        buses = [("L", [("Start", "22:15"), ("Edge", "23:20")]), ("R", [("Station", "22:50"), ("Door St", "23:00")]),
+                 ("R", [("Station", "23:20"), ("Door St", "23:30")])]
+        for mode, listed in ((2, True), (3, False)):
+            res = run(feed(stops, buses, modes={"R": mode}), HOME, DOOR, *depart("22:00"))
+            self.assertEqual([o["hub"] for o in res["pareto"]], ["Station"] if listed else [], mode)
+            w = warned(res, "widened")
+            if listed:
+                self.assertIsNone(w)
+            else:
+                self.assertTrue(w.startswith("no plan worth listing gets to the stops within 1500 m"), w)
+
     def test_guard_off_means_off(self):
         res = run(feed(self.STOPS, self.TO_EDGE), HOME, DOOR, *depart("22:00"), "--final-ride", "off")
         self.assertIsNotNone(res["transit_only"])
@@ -335,7 +351,12 @@ class TheLastRideStartsAtTheStop(unittest.TestCase):
     def test_sparse_at_the_door_only(self):
         res = self.plan([("Stop Town", self.STOP, "yes", {}), ("Beach", self.DEST, "sparse", {})])
         self.assertFalse(res["finish_with_ride"][0]["final_ride"]["prebook"])
-        self.assertIsNone(warned(res, "is sparse"))
+        self.assertIsNone(warned(res, "ride-hail near"))                       # the ride there is no problem
+        w = warned(res, "ride back")
+        self.assertIn("ride-hail can take you to Beach, but it is sparse there", w)
+        self.assertTrue(w.endswith("arrange the ride back before you go. No taxi is listed for it."), w)
+        res = self.plan([("Stop Town", self.STOP, "yes", {}), ("Beach", self.DEST, "sparse", TAXI)])
+        self.assertIn("Taxis listed: Lake Taxi 555-0100 (until 22:00).", warned(res, "ride back"))
 
     def test_ride_hail_where_you_get_off_goes_to_a_place_without(self):
         for areas in ([("Stop Town", self.STOP, "yes", {}), ("Beach", self.DEST, "no", TAXI)],
@@ -408,6 +429,37 @@ class RideAndFareTogether(unittest.TestCase):
         a, b = res["finish_with_ride"]
         self.assertLess(a["total_ride_cost"], b["total_ride_cost"])           # on the rides alone A wins twice
         self.assertLess(b["total_ride_cost"] + 5.00, a["total_ride_cost"] + 29.99)
+
+    def test_on_foot_every_first_stop_is_compared(self):
+        # a cheap bus and a dear coach, from two stops in walking distance, meet the same last bus; the coach leaves
+        # later, which is no reason to hide the bus that gets there at the same time for less
+        stops = {"Bus stop": 43.3010, "Coach stop": 43.3020, "Mid": 43.6000, "Town": 43.9500}
+        buses = [("Cheap", [("Bus stop", "08:10"), ("Mid", "09:40")]),
+                 ("Dear", [("Coach stop", "08:45"), ("Mid", "09:40")]), ("Last", [("Mid", "10:00"), ("Town", "10:50")])]
+
+        def plans(fares, when):
+            res = run(feed(stops, buses, fares), HOME, self.FAR, *when, "--max-hours", "6", "--traffic-factor", "1.0",
+                      "--radius-km", "1")
+            return [(o["legs"][0]["route"], th.fmt_t(o["board"]), o["transit_fare"]) for o in res["finish_with_ride"]
+                    if o["final_ride"]["from"] == "Town"]
+        dear, same = {"Cheap": 8.0, "Dear": 45.0, "Last": 8.0}, {"Cheap": 8.0, "Dear": 8.0, "Last": 8.0}
+        self.assertEqual(plans(dear, depart("08:00")), [("Cheap", "08:10", 16.0)])
+        self.assertEqual(plans(same, depart("08:00")), [("Dear", "08:45", 16.0)])       # no dearer: leave later
+        # with a deadline leaving later is worth money: both are listed
+        self.assertEqual(plans(dear, arrive_by("11:30")), [("Dear", "08:45", 53.0), ("Cheap", "08:10", 16.0)])
+        self.assertEqual(plans(same, arrive_by("11:30")), [("Dear", "08:45", 16.0)])
+
+    def test_nobody_gets_off_a_vehicle_that_goes_on_to_the_door(self):
+        # the slow train passes Edge and is at the door before a ride from Edge would be; the fast one costs more
+        stops = {"Far": 43.4000, "Mid": 43.7000, "Edge": 43.9650, "Door St": 43.9995, "Mid fast": 43.7005,
+                 "Door fast": 43.9996}
+        coach, fast = ("C", [("Far", "09:00"), ("Mid", "09:30")]), ("F", [("Mid fast", "09:45"), ("Door fast", "10:10")])
+        fares = {"C": 8.0, "S": 8.0, "F": 30.0}
+        for last, listed in ((("Door St", "10:15"), []), (("Door St", "10:40"), ["Edge"])):
+            slow = ("S", [("Mid", "09:40"), ("Edge", "10:06"), last])
+            res = run(feed(stops, [coach, slow, fast], fares), HOME, self.FAR, *depart("08:00"), "--max-hours", "6")
+            self.assertEqual(from_stops(res), listed, last)
+            self.assertEqual(res["finish_info"]["hidden"]["beaten"] > 0, True)
 
     def test_no_plan_that_costs_more_than_riding_all_the_way(self):
         # the first ride is 11 km here, so rides + fare come to more than the saving asked for
@@ -686,6 +738,8 @@ class WhyNoPlanEndsWithARide(unittest.TestCase):
             self.assertIn("against ~%.0f for driving all the way" % res["ride_all"]["cost"], w)
             self.assertIsNone(warned(res, "no plan reaches them"))
             self.assertIsNone(warned(res, "--max-hours"))
+            self.assertIsNotNone(warned(res, "no transit stop within 3000 m of the destination", "ends with a ride"))
+            self.assertIsNone(warned(res, "FINISH WITH A RIDE"))               # there is no such section to see
 
     def test_a_ride_names_the_price(self):
         res = self.plan([self.BUS], fares={"K": 300.0})

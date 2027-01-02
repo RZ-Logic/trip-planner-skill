@@ -337,7 +337,7 @@ class TotalsSayWhatTheyCount(unittest.TestCase):
         self.assertNotIn("fuel and tolls", text)
 
 
-def one_way_toll_bridge(etr_km):
+def one_way_toll_bridge(etr_km, priced=True):
     """fake drive_route: no toll on the way there on the second route (or any), a bridge tolled on the way back."""
     m = tdp.fake_drive_route()
     base_get, base_back = m.get_routes, m.reverse_for_return
@@ -351,6 +351,10 @@ def one_way_toll_bridge(etr_km):
 
     def reverse_for_return(route, depart, opts):
         r = base_back(route, depart, opts)
+        if not priced:
+            r.update(toll_unpriced=True, has_tolls=True, _toll_known=[{"name": "the Test Island toll", "check": "x.ca"}],
+                     notes=["unpriced toll: this route pays the Test Island toll, which is not priced here; check x.ca"])
+            return r
         r.update(bridges=[{"name": "Test Bridge", "cad": 9.5, "text": "C$9.50"}], toll_other_cad=9.5, has_tolls=True)
         return r
     m.get_routes, m.reverse_for_return = get_routes, reverse_for_return
@@ -360,8 +364,9 @@ def one_way_toll_bridge(etr_km):
 class TollOnTheWayBack(unittest.TestCase):
     ARGS = MARKHAM + NO_PR + ["--depart", "2026-10-14 08:00"]
 
-    def plan(self, etr_km, *extra):
-        with tdp.Env(), tdp.at_now(tdp.NOW), mock.patch.dict(sys.modules, {"drive_route": one_way_toll_bridge(etr_km)}):
+    def plan(self, etr_km, *extra, priced=True):
+        with tdp.Env(), tdp.at_now(tdp.NOW), mock.patch.dict(sys.modules, {
+                "drive_route": one_way_toll_bridge(etr_km, priced)}):
             res = dp.plan(tdp.args_for(*tdp.BASE, *self.ARGS, *extra))
             return res, dp.render(res)
 
@@ -375,6 +380,23 @@ class TollOnTheWayBack(unittest.TestCase):
         got = trade_text(text)
         self.assertNotIn("No tolls on the fastest route.", got)
         self.assertIn("No tolls on the fastest route on the way there, but its way back pays $9.50", got)
+
+    def test_a_toll_without_a_price_on_the_way_back(self):
+        res, text = self.plan(40, "--round-trip", "--stay-hours", "3", priced=False)
+        got = trade_text(text)
+        self.assertIn(", tolls not priced).", got)
+        self.assertNotIn("plus tolls not priced here", got)   # both routes pay it
+        self.assertEqual(text.count("unpriced toll: this route pays the Test Island toll"), 2)
+        _res, text = self.plan(0, "--round-trip", "--stay-hours", "3", priced=False)
+        self.assertIn("its way back has tolls not counted here", trade_text(text))
+
+    def test_too_late_with_a_toll_on_one_way_back(self):
+        a, b = ({"letter": x, "money": m, "now_s": s, "route": {}, "back": {"toll_unpriced": x == "A"}}
+                for x, m, s in (("A", 20.0, 1800), ("B", 10.0, 2400)))
+        self.assertIn("for $10.00 more, plus tolls not priced here.", dp.too_late_text([a, b], a, "fastest", {}))
+        b["back"] = {"toll_unpriced": True, "_toll_known": [{"name": "x"}]}
+        a["back"] = dict(b["back"])
+        self.assertIn("for $10.00 more.", dp.too_late_text([a, b], a, "fastest", {}))
 
     def test_one_way_is_toll_free(self):   # unchanged
         res, text = self.plan(40)

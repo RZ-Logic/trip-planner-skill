@@ -1462,6 +1462,17 @@ def fee_text(*routes):
     return "$%d" % f if f == int(f) else dc.money(f)
 
 
+def unpriced_tolls(it):
+    """The tolls of an item's way there and back that have no price here: their names, or the item's letter for one the
+    routing engine only reports. Two routes with the same names pay the same tolls."""
+    got = []
+    for r in (it["route"], it.get("back") or {}):
+        if r.get("toll_unpriced"):
+            names = [] if r.get("_toll_other") else [t["name"] for t in r.get("_toll_known") or []]
+            got += names or [it["letter"]]
+    return got
+
+
 def too_late_text(items, first, tag, out):
     """The TRADE-OFF when every leave-by time has passed: the route that gets there first, and what it costs over the
     next one that is cheaper. Sets rec, saved_min and extra_cost of `out`, whose per-hour figures do not apply."""
@@ -1476,7 +1487,7 @@ def too_late_text(items, first, tag, out):
         out.update(saved_min=int(round(gap / 60.0)), extra_cost=round(first["money"] - other["money"], 2))
         text += ", %s %s for %s more" % ("about %s before" % dc.fmt_dur(gap) if gap >= 60 else "just before",
                                          other["letter"], dc.money(out["extra_cost"]))
-        if first["route"].get("toll_unpriced"):
+        if unpriced_tolls(first) not in ([], unpriced_tolls(other)):
             text += ", plus tolls not priced here"
     return text + "."
 
@@ -1506,14 +1517,15 @@ def trade_off(items, vot, transponder, round_trip=False, fee_included=False, arr
 
     def tag(it):
         text = LABELS.get(it["route"].get("label"), it["route"].get("label") or "").lower()
-        return text + (", tolls not priced" if it["route"].get("toll_unpriced") else "")
+        return text + (", tolls not priced" if unpriced_tolls(it) else "")
     free = cheaper_way(items)
     gone = cheaper_way([it for it, _why in ruled_out])
     why = dict((it["letter"], text) for it, text in ruled_out)
     top = next((it for it, _why in ruled_out if it["route"].get("label") == "fastest"), None)
     has_etr = any(it["route"].get("etr") for it in items)
     what = "The 407" if fast["route"].get("etr") else "The toll route"
-    unpriced = bool(fast["route"].get("toll_unpriced"))   # money leaves out tolls the engine reported off the 407
+    # the difference in money leaves out tolls off the 407 that only the fastest route pays
+    unpriced = unpriced_tolls(fast) not in ([], unpriced_tolls(free or gone or {"route": {}}))
     back = fast.get("back") or {}
     if not fast["route"].get("has_tolls"):
         lead = "No tolls on the fastest route."
@@ -3182,6 +3194,8 @@ def route_lines(row, res):
             bl += "; weather %s" % wb["text"]
         lines.append("     " + bl)
         lines += ["       " + x for x in etr_lines(back, tp, fee_back)]
+        lines += ["       note: " + n for n in back.get("notes") or [] if n.startswith("unpriced toll: ")
+                  and n not in (row.get("notes") or [])]
     lines.append("     " + total)
     return lines
 

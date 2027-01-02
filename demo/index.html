@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The browser itself blocks every outside request this page could make. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Try to beat the planner | trip-planner</title>
+<meta name="description" content="Pick the stop where you would get out of the Uber and take transit. Every stop that beats yours lights up. Real results from trip-planner, a free skill for AI agents.">
+<meta property="og:title" content="Try to beat the planner">
+<meta property="og:description" content="610 stops where you could get out of the Uber and take transit. Pick one, and every stop that beats it lights up.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://rz-logic.github.io/trip-planner-skill/">
+<meta property="og:image" content="https://rz-logic.github.io/trip-planner-skill/share.png">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="Try to beat the planner. A map of Milton and Mississauga with 610 stops as dots, and one trip drawn through them.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://rz-logic.github.io/trip-planner-skill/">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0F0E0D" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F0EDE6" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' stroke='%23D9573F' stroke-linecap='round'%3E%3Cpath d='M4 27L10.500 20.500' stroke-width='3' stroke-dasharray='1 5'/%3E%3Cpath d='M21.500 10.500L28 4' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='6.500' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #F0EDE6; --surface: #F7F5F0; --raised: #FCFBF8;
+  --text: #1A1816; --soft: #47433C; --mute: #675F58;
+  --ember: #C94026; --ember-text: #A8361F; --on-ember: #FFF;
+  --hair: rgba(26, 24, 22, .16); --hair2: rgba(26, 24, 22, .28);
+  --lake: #DFE5E3; --road: #DDD8CD; --street: #E9E5DC; --dot: #6F685E; --dim: #8B847A;
+  --mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, 'Liberation Mono', Menlo, monospace;
+  --serif: Georgia, 'Times New Roman', serif;
+  --sans: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0F0E0D; --surface: #171614; --raised: #1F1D1A;
+    --text: #ECEBE7; --soft: #B4B1AB; --mute: #8F8C86;
+    --ember: #D9573F; --ember-text: #E0694F; --on-ember: #0F0E0D;
+    --hair: rgba(236, 235, 231, .1); --hair2: rgba(236, 235, 231, .22);
+    --lake: #101A1D; --road: #35322D; --street: #24221F; --dot: #A19D96; --dim: #6A665F;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { background: var(--bg); color: var(--soft); font: 400 1rem/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+p { text-wrap: pretty; }
+a { color: var(--text); text-decoration-color: var(--mute); text-underline-offset: .2em; }
+a:hover { text-decoration-color: var(--ember); }
+:focus-visible { outline: 2px solid var(--ember); outline-offset: 3px; border-radius: 3px; }
+.cap { font: 500 .6875rem/1.35 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--mute); }
+.wrap { max-width: 77rem; margin: 0 auto; padding: 0 1.75rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* ---- Top ---- */
+.top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.4rem 0 0; }
+.brand { display: inline-flex; align-items: center; gap: .55rem; font: 500 1rem/1 var(--mono); text-decoration: none; }
+.brand:hover { text-decoration: underline; text-decoration-color: var(--ember); }
+.brand svg { width: 1.5rem; height: 1.5rem; }
+.hero { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: end; }
+h1 { margin-top: 1.7rem; font: 400 clamp(1.95rem, 1.35rem + 2.5vw, 2.85rem)/1.12 var(--serif); letter-spacing: -.012em; color: var(--text); text-wrap: balance; }
+h1 em { color: var(--ember-text); }
+.lead { max-width: 44rem; margin-top: .8rem; font-size: 1.0625rem; line-height: 1.55; }
+.sim { margin-top: .55rem; font-size: .875rem; color: var(--mute); }
+.sim b { font-weight: 600; color: var(--soft); }
+.ways { width: 100%; border-collapse: collapse; }
+.ways caption { padding-bottom: .45rem; text-align: left; }
+.ways th, .ways td { padding: .5rem 0 .45rem; border-top: 1px solid var(--hair); font: 400 .9375rem/1.3 var(--sans); text-align: left; }
+.ways td { padding-left: .9rem; font: 500 .9375rem/1.3 var(--mono); color: var(--text); text-align: right; }
+.ways td + td { width: 5.5rem; }
+@container (min-width: 16rem) { .ways td { white-space: nowrap; } }   /* not when the text is very large */
+
+/* ---- The board ---- */
+.board { display: grid; grid-template: "map side" auto "keys side" auto "clock side" 1fr / minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: start; margin-top: 1.4rem; }
+.map { grid-area: map; position: relative; aspect-ratio: 10000 / 6650; overflow: hidden; background: var(--surface); border: 1px solid var(--hair2); border-radius: 6px; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.map svg, .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.map path, .plot path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.map .lake { fill: var(--lake); }
+.roads { stroke: var(--road); stroke-width: 3; }
+.streets { stroke: var(--street); stroke-width: 1.25; }
+/* A dot is a line of almost no length with round ends, so hundreds of them are one element and never stretch. */
+.dots { stroke: var(--dot); stroke-width: 4.5; }
+.lit { stroke: var(--text); stroke-width: 5.5; }
+.picked .dots { stroke: var(--dim); stroke-width: 3.5; }
+.ring { stroke: var(--text); stroke-width: 15; }
+.ring + .core { stroke: var(--surface); stroke-width: 11; }
+.core + .pip { stroke: var(--text); stroke-width: 5; }
+.mine { stroke: var(--surface); stroke-width: 17; }
+.mine + .me { stroke: var(--ember); stroke-width: 12; }
+.hover { stroke: var(--text); stroke-width: 9; }
+#car { stroke: var(--ember); stroke-width: 2.25; stroke-dasharray: 1 6; }
+#bus { stroke: var(--ember); stroke-width: 2.75; }
+#foot { stroke: var(--ember); stroke-width: 1.5; stroke-dasharray: 2 3; }
+.where { position: absolute; transform: translate(-50%, -50%); text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface); font: 500 .625rem/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mute); white-space: nowrap; pointer-events: none; }
+.where.road { padding: .1rem .22rem; background: var(--surface); letter-spacing: 0; }
+.where.far { transform: translateY(-50%); }
+.where.end { color: var(--text); font-weight: 600; letter-spacing: .05em; }
+.leader { stroke: var(--mute); stroke-width: 1; }
+.north { position: absolute; right: .7rem; top: .6rem; display: grid; justify-items: center; gap: .1rem; font: 500 .625rem/1 var(--mono); color: var(--mute); pointer-events: none; }
+.north svg { position: static; width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; transform: rotate(51deg); }
+.osm { position: absolute; left: .55rem; bottom: .4rem; text-shadow: 0 0 3px var(--surface), 0 0 3px var(--surface), 0 0 3px var(--surface); font-size: .6875rem; line-height: 1.3; color: var(--mute); }
+.osm a { color: inherit; text-decoration: none; }
+.osm a:hover { text-decoration: underline; }
+.tip { position: absolute; z-index: 3; width: max-content; max-width: min(15rem, calc(100% - 8px)); padding: .32rem .5rem; background: var(--text); color: var(--bg); border-radius: 4px; font: 500 .75rem/1.3 var(--sans); pointer-events: none; }
+.tip span { display: block; font-weight: 400; opacity: .75; }
+.tip[hidden] { display: none; }
+.hint { display: none; position: absolute; left: 50%; bottom: .6rem; transform: translateX(-50%); padding: .32rem .6rem; background: var(--text); color: var(--bg); border-radius: 4px; font: 500 .75rem/1.3 var(--sans); white-space: nowrap; pointer-events: none; }
+.map:focus-visible .hint { display: block; }
+.letter { position: absolute; z-index: 2; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; margin: -.6rem; border: 1.5px solid var(--surface); border-radius: 50%; background: var(--text); color: var(--bg); font: 600 .6875rem/1 var(--sans); pointer-events: none; }
+.letter.on { background: var(--ember); color: var(--on-ember); }
+.keys { grid-area: keys; display: flex; flex-wrap: wrap; gap: .25rem 1.2rem; margin-top: .6rem; font-size: .8125rem; line-height: 1.4; color: var(--mute); }
+.keys span { display: inline-flex; align-items: center; gap: .42rem; }
+.keys i { flex: none; width: .375rem; height: .375rem; border-radius: 50%; background: var(--dot); }
+.keys .k-lit { background: var(--text); }
+.keys .k-me { width: .6875rem; height: .6875rem; background: var(--ember); }
+.keys .letter { position: static; margin: 0; width: 1rem; height: 1rem; border: 0; font-size: .625rem; }
+
+/* The clock */
+.clock { grid-area: clock; min-width: 0; margin-top: 1rem; padding: .85rem 0 0; border: 0; border-top: 1px solid var(--hair); }
+.clock .row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .3rem; margin-top: .5rem; }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem 1rem; }
+.clock label { position: relative; display: grid; grid-template-rows: 2.1rem auto auto; justify-items: center; padding: .4rem 0 .35rem; border: 1px solid transparent; border-radius: 5px; cursor: pointer; }
+.clock input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.clock .bar { align-self: end; width: 1.375rem; height: calc(var(--n) * 2.1rem); border-radius: 4px 4px 0 0; background: var(--dim); }
+.clock b { margin-top: .3rem; font: 500 .8125rem/1.3 var(--mono); color: var(--soft); }
+.clock small { font: 400 .6875rem/1.3 var(--mono); color: var(--mute); }
+.clock label:has(:checked) { background: var(--raised); border-color: var(--hair2); }
+.clock label:has(:checked) .bar { background: var(--ember); }
+.clock label:has(:checked) b { color: var(--text); font-weight: 600; }
+.clock label:has(:focus-visible) { outline: 2px solid var(--ember); outline-offset: 2px; }
+
+/* Your pick */
+.side { grid-area: side; }
+.card { padding: 1.1rem 1.2rem 1.05rem; background: var(--surface); border: 1px solid var(--hair2); border-radius: 6px; }
+.pick { min-height: 26rem; }
+.card h2 { margin-top: .3rem; font: 400 1.3125rem/1.25 var(--serif); letter-spacing: -.005em; color: var(--text); text-wrap: balance; }
+.verdict { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: .8rem; margin-top: .75rem; }
+.verdict b { font: 600 2.625rem/1 var(--sans); letter-spacing: -.02em; color: var(--text); }
+.verdict svg { width: 2.5rem; height: 2.5rem; fill: none; stroke: var(--ember); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.verdict strong { display: block; font-weight: 600; line-height: 1.3; color: var(--text); }
+.verdict span { display: block; font-size: .8125rem; line-height: 1.4; }
+.three { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: .8rem; margin-top: .9rem; padding: .7rem 0 .65rem; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); }
+.three dt { font: 500 .625rem/1.3 var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--mute); }
+.three dd { margin: .1rem 0 0; font: 600 1.0625rem/1.25 var(--sans); color: var(--text); }
+.three dd small { display: block; font: 400 .75rem/1.35 var(--sans); color: var(--mute); }
+.steps { list-style: none; margin-top: .75rem; padding: 0; font-size: .8125rem; line-height: 1.4; }
+.steps li { position: relative; display: grid; grid-template-columns: 4.05rem minmax(0, 1fr); column-gap: 1.35rem; padding-bottom: .5rem; }
+.steps li::before { content: ""; position: absolute; left: 4.51rem; top: .3rem; width: .4375rem; height: .4375rem; border-radius: 50%; background: var(--ember); }
+.steps li::after { content: ""; position: absolute; left: 4.665rem; top: .8rem; bottom: -.25rem; border-left: 2px solid var(--ember); }
+.steps .by-car::after { border-left-style: dotted; }
+.steps li:last-child { padding-bottom: 0; }
+.steps li:last-child::after { content: none; }
+.steps time { font: 500 .8125rem/1.4 var(--mono); color: var(--text); text-align: right; white-space: nowrap; }
+.steps b { font-weight: 600; color: var(--text); }
+.miss { margin-top: .65rem; font-size: .8125rem; line-height: 1.4; color: var(--mute); }
+.tries { margin-top: .65rem; font: 400 .75rem/1.4 var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+.tries b { font-weight: 600; color: var(--text); }
+.how { margin-top: .6rem; font-size: .9375rem; line-height: 1.5; }
+.known { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .6rem; }
+.known + .how { margin-top: 1rem; }
+button { min-height: 2.75rem; padding: .4rem 1rem; border: 1px solid var(--mute); border-radius: 5px; background: transparent; color: var(--text); font: 600 .9375rem/1.2 var(--sans); cursor: pointer; }
+.known button { min-height: 2.25rem; padding: .3rem .7rem; border-color: var(--hair2); font-weight: 500; font-size: .875rem; }
+.solid { background: var(--text); border-color: var(--text); color: var(--bg); }
+.quiet { border-color: transparent; color: var(--soft); font-weight: 400; text-decoration: underline; text-decoration-color: var(--mute); text-underline-offset: .22em; }
+button:active { transform: translateY(1px); }
+button:disabled { opacity: .45; cursor: default; }
+
+/* The planner's list */
+.answer { margin-top: 1rem; }
+.answer .said { margin-top: .35rem; font-size: .875rem; line-height: 1.45; }
+.acts { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.list { list-style: none; margin-top: .6rem; padding: 0; }
+.list button { display: grid; grid-template-columns: 1.2rem minmax(0, 1fr) auto; align-items: center; column-gap: .7rem; width: 100%; min-height: 2.75rem; padding: .35rem .5rem; border: 1px solid transparent; border-top-color: var(--hair); border-radius: 0; font-weight: 400; font-size: .875rem; line-height: 1.3; text-align: left; }
+.list .letter { position: static; margin: 0; }
+.list .cost { font: 500 .8125rem/1.3 var(--mono); text-align: right; white-space: pre; }
+.list .cost small { display: block; font-size: .6875rem; color: var(--mute); }
+.list [aria-pressed=true] { background: var(--raised); border-color: var(--hair2); border-radius: 5px; }
+
+/* ---- Every stop on one chart ---- */
+.all { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; column-gap: 2rem; margin-top: 2.3rem; padding-top: 1.6rem; border-top: 1px solid var(--hair); }
+.all h2 { grid-column: 1 / -1; margin-bottom: 1.1rem; }
+.all h2, .notes h2, .yours h2 { font: 400 1.1875rem/1.3 var(--serif); color: var(--text); }
+.all p { font-size: .9375rem; }
+.chart { padding: .4rem 0 2.4rem 2.6rem; }
+.plot { position: relative; height: 21rem; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.grid { stroke: var(--hair); stroke-width: 1; }
+.corner { fill: var(--ember); opacity: .08; }
+.edge { stroke: var(--text); stroke-width: 1.5; }
+.tick { position: absolute; font: 400 .75rem/1 var(--mono); color: var(--mute); white-space: nowrap; }
+.tick.y { right: calc(100% + .5rem); transform: translateY(-50%); }
+.tick.x { top: calc(100% + .55rem); transform: translateX(-50%); }
+.axis { position: absolute; font-size: .75rem; line-height: 1; color: var(--mute); }
+.axis.y { left: -2.6rem; top: -.4rem; transform: translateY(-100%); }
+.axis.x { right: 0; top: calc(100% + 1.75rem); }
+.base { stroke: var(--surface); stroke-width: 15; }
+.base + .mark { stroke: var(--text); stroke-width: 10; }
+.mark + .hole { stroke: var(--bg); stroke-width: 5; }
+.name { position: absolute; font-size: .75rem; line-height: 1.3; color: var(--soft); white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 3px var(--bg); }
+.facts { margin-top: .9rem; padding: 0; list-style: none; font-size: .9375rem; line-height: 1.45; }
+.facts li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); column-gap: .8rem; padding: .5rem 0; border-top: 1px solid var(--hair); }
+.facts b { font: 600 1.0625rem/1.3 var(--sans); color: var(--text); text-align: right; }
+
+.table { grid-column: 1 / -1; margin-top: .9rem; }
+summary { width: fit-content; padding: .3rem 0; color: var(--text); font-size: .9375rem; cursor: pointer; }
+.scroll { max-height: 27rem; margin-top: .6rem; overflow: auto; border: 1px solid var(--hair2); border-radius: 6px; background: var(--surface); }
+.scroll table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.35; }
+.scroll th, .scroll td { padding: .45rem .8rem; border-top: 1px solid var(--hair); font-weight: 400; text-align: left; }
+.scroll thead th { position: sticky; top: 0; z-index: 1; border-top: 0; background: var(--raised); box-shadow: 0 1px var(--hair2); font: 500 .6875rem/1.35 var(--mono); color: var(--mute); }
+.scroll tbody button { min-height: 0; padding: 0; border: 0; color: var(--text); font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: .2em; }
+.scroll .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---- Your own trip, and what is real ---- */
+.yours { margin-top: 2.3rem; padding: 1.3rem 1.45rem 1.35rem; background: var(--surface); border: 1px solid var(--hair2); border-radius: 6px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: .9rem 2.4rem; align-items: center; }
+.yours p { margin-top: .4rem; font-size: .9375rem; }
+.yours .cap { margin: 0 0 .5rem; font-size: .6875rem; }
+pre { padding: .8rem .9rem; background: var(--bg); border: 1px solid var(--hair); border-radius: 4px; color: var(--text); font: 400 .8125rem/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes { columns: 2; column-gap: 3.6rem; margin-top: 2.2rem; font-size: .9375rem; }
+.notes section { break-inside: avoid; padding-bottom: 1.9rem; }
+.notes p { margin-top: .45rem; }
+.notes a { margin-right: 1.4rem; }
+.notes a + a { display: inline-block; margin-right: 0; }
+.credits { margin-top: .3rem; padding-top: 1.1rem; border-top: 1px solid var(--hair); font-size: .8125rem; line-height: 1.5; color: var(--mute); }
+.credits a { color: inherit; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1.5rem; margin-top: 1.1rem; padding: 1.1rem 0 2.2rem; border-top: 1px solid var(--hair); font-size: .875rem; }
+
+@media (hover: hover) {
+  button:hover { border-color: var(--text); }
+  .solid:hover { opacity: .88; }
+  .scroll tbody button:hover { text-decoration-color: var(--ember); }
+  .quiet:hover { border-color: transparent; color: var(--text); }
+  .list button:hover { background: var(--raised); border-color: transparent; border-top-color: var(--hair); }
+  .list [aria-pressed=true]:hover { border-color: var(--hair2); }
+  .clock label:hover { background: var(--raised); }
+}
+@media (max-width: 68rem) {
+  .hero, .all { grid-template-columns: minmax(0, 1fr); }
+  .board { grid-template: "map" auto "keys" auto "side" auto "clock" auto / minmax(0, 1fr); }
+  .ways { margin-top: 1.1rem; }
+  .side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: 1rem; }
+  .pick { min-height: 0; }
+  .answer { margin-top: 0; }
+  .clock { margin-top: 1.4rem; }
+  .read { margin-top: .6rem; }
+}
+@media (max-width: 46rem) {
+  .wrap { padding: 0 1rem; }
+  .top { padding-top: 1rem; }
+  .more { display: none; }
+  .ways td + td { width: 4.4rem; }
+  h1 { margin-top: 1.15rem; }
+  .lead { margin-top: .6rem; font-size: 1rem; line-height: 1.5; }
+  .board { margin-top: 1rem; }
+  .map { margin: 0 -1rem; border-width: 1px 0; border-radius: 0; }
+  .map:focus-visible { outline-offset: -3px; }
+  .side { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+  .card { padding: .95rem 1rem; }
+  .known button { min-height: 2.75rem; }
+  .clock .row { gap: 0; }
+  .clock .bar { width: 1.125rem; }
+  .clock b { font-size: .75rem; }
+  .dots { stroke-width: 3.25; }
+  .picked .dots { stroke-width: 2.5; }
+  .lit { stroke-width: 4.25; }
+  .roads { stroke-width: 2; }
+  .streets { stroke-width: 1; }
+  .ring { stroke-width: 12; }
+  .ring + .core { stroke-width: 8.5; }
+  .core + .pip { stroke-width: 4; }
+  .mine { stroke-width: 14; }
+  .mine + .me { stroke-width: 10; }
+  .where { font-size: .5625rem; letter-spacing: .06em; }
+  .where.road { display: none; }
+  .where.end.far { margin-top: .2rem; }
+  .map .letter { width: 1.05rem; height: 1.05rem; margin: -.525rem; font-size: .625rem; }
+  .chart { padding-left: 2.1rem; }
+  .axis.y { left: -2.1rem; }
+  .plot { height: 17rem; }
+  .scroll th, .scroll td { padding: .45rem .5rem; }
+  .scroll .wide { display: none; }
+  .scroll thead .n { white-space: normal; }
+  .yours { grid-template-columns: minmax(0, 1fr); padding: 1.1rem 1rem; }
+  .notes { columns: 1; }
+  .notes section { padding-bottom: 1.4rem; }
+}
+@media (max-width: 24rem) {
+  .scroll .mid { display: none; }
+}
+@media (max-width: 22rem) {
+  .clock b { font-size: .6563rem; letter-spacing: -.02em; }
+  .clock small { font-size: .625rem; }
+  .three { gap: .5rem; }
+  .card { padding-left: .8rem; padding-right: .8rem; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .new > * { animation: land .26s both; }
+  .new > * + * { animation-delay: .05s; }
+  .new > * + * + * { animation-delay: .1s; }
+  .letter { transition: background .15s; }
+  .clock .bar { transition: background .15s; }
+}
+@keyframes land { from { opacity: 0; transform: translateY(5px); } }
+@media (forced-colors: active) {
+  .map, .plot, .keys i { forced-color-adjust: none; }
+  .clock label:has(:checked) { outline: 2px solid Highlight; }
+  .clock label:has(:focus-visible) { outline-width: 4px; }
+  .clock .bar { background: CanvasText; }
+}
+</style>
+<noscript><style>.hero .ways, .sim, .board, .all { display: none; }</style></noscript>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <a class="brand" href="https://github.com/RZ-Logic/trip-planner-skill">
+    <svg viewBox="0 0 32 32" fill="none" stroke="var(--ember)" stroke-linecap="round" aria-hidden="true"><path d="M4 27L10.500 20.500" stroke-width="2.600" stroke-dasharray=".5 4.500"/><path d="M21 11L28 4" stroke-width="2.600"/><circle cx="16" cy="16" r="6.500" stroke-width="2.600"/></svg>trip-planner</a>
+  <span class="cap">Demo<span class="more"> · Recorded results</span></span>
+</header>
+
+<main>
+  <div class="hero">
+    <div>
+      <h1>Try to beat <em>the planner.</em></h1>
+      <p class="lead">It’s a Tuesday night in Milton, Ontario, and you need to get to Square One in Mississauga, 30 km away by road. Uber all the way is quick but expensive. Transit alone is cheap but slow. Or leave the Uber partway and catch a bus or train. Where would you get out?</p>
+      <p class="sim"><b>These are the planner’s real results,</b> recorded for one evening. Uber prices are estimates, not quotes.</p>
+    </div>
+    <table class="ways" id="ways">
+      <caption class="cap">Leaving at 21:00</caption>
+      <tbody>
+        <tr><th scope="row">Uber all the way</th></tr>
+        <tr><th scope="row">Transit alone</th></tr>
+        <tr><th scope="row">Uber, then transit</th></tr>
+      </tbody>
+    </table>
+  </div>
+  <noscript><p class="lead">The map needs JavaScript, which is off. The same trip, as the planner prints it, is in the <a href="https://github.com/RZ-Logic/trip-planner-skill#-example">trip-planner repo</a>.</p></noscript>
+  <p class="lead" id="lost" hidden>The planner’s results did not load. Reload the page to try again, or see the same trip, as the planner prints it, in the <a href="https://github.com/RZ-Logic/trip-planner-skill#-example">trip-planner repo</a>.</p>
+
+  <div class="board" id="board">
+      <div class="map" id="map" tabindex="0" role="application" aria-label="Map of the stops. Arrow keys move from stop to stop, Enter picks one.">
+        <svg viewBox="0 0 10000 6650" aria-hidden="true">
+          <path class="lake" d="M7400 6950L7871 6684L8122 6442L8351 6284L8555 6196L8711 6177L8781 6204L8819 6269L9156 6274L9203 6112L9215 6230L9257 6156L9304 6162L9562 6246L9795 6214L9861 6237L10004 6236L10059 6300L10208 6286L10296 6374V6950z"/>
+          <g class="roads">
+            <path d="M10267 2785l-2279 -962l-693 -676l-182 -100l-144 -25l-2309 -19l-144 -57l-362 -277l-590 -213l-438 -366l-613 -116l-568 60l-95 -42l-289 -258"/>
+            <path d="M-264 5916l756 232l5192 -32l233 -114l543 -522l36 -677l-91 -779l71 -110l330 -25l724 25l534 82l517 -51l1451 -30l103 -39l78 -90l64 -383"/>
+            <path d="M-46 5803l1216 -1079l374 -193l308 -41l1121 10l427 -117l456 -275l223 -75l704 41l447 -180l933 23l157 -41l82 -141l-13 -452l228 -2151l47 -102l92 -68l171 -12l693 87l189 58l310 187l150 36l776 -32l280 27l405 99l596 11"/>
+            <path d="M-273 6052l82 -58l113 -13l570 167l5098 -23l287 -92l564 -496l95 -46l1971 -15l325 61l405 -66l1098 -9"/>
+          </g>
+          <path class="streets" id="streets"/>
+          <path class="dots" id="m-dots"/><path class="lit" id="m-lit"/>
+          <path id="foot"/><path id="car"/><path id="bus"/>
+          <path class="leader" id="leader"/>
+          <path class="ring" id="ends-1"/><path class="core" id="ends-2"/><path class="pip" id="ends-3"/>
+          <path class="mine" id="m-mine"/><path class="me" id="m-me"/><path class="hover" id="m-hover"/>
+        </svg>
+        <span class="where" style="left:18.5%;top:16%">Milton</span>
+        <span class="where far" style="right:3.5%;top:46%">Mississauga</span>
+        <span class="where" style="left:64%;top:96.5%">Oakville</span>
+        <span class="where" style="left:13%;top:63%">Burlington</span>
+        <span class="where far" style="right:1.4%;top:96.5%">Lake Ontario</span>
+        <span class="where road" style="left:55%;top:15.3%">401</span>
+        <span class="where road" style="left:63.6%;top:42%">407</span>
+        <span class="where road" style="left:64.4%;top:74.5%">403</span>
+        <span class="where road" style="left:31%;top:92.2%">QEW</span>
+        <span class="where end" style="left:36.3%;top:47.5%">Start</span>
+        <span class="where end far" style="right:1.4%;top:66.4%">Square One</span>
+        <span class="north" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 14V2M4.200 5.800L8 2l3.800 3.800"/></svg>N</span>
+        <span class="osm">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
+        <div id="m-letters" aria-hidden="true"></div>
+        <div class="tip" id="m-tip" hidden></div>
+        <span class="hint" aria-hidden="true">Arrow keys move, Enter picks</span>
+      </div>
+      <p class="keys"><span><i></i>A stop you could use</span><span><i class="k-me"></i>Your pick</span><span><i class="k-lit"></i>Beats your pick</span><span><i class="letter">A</i>On the planner’s list</span></p>
+
+    <div class="side">
+      <section class="card pick" id="pick" aria-label="Your pick"></section>
+      <section class="card answer" id="answer" aria-label="The planner’s list"></section>
+    </div>
+      <fieldset class="clock">
+        <legend class="sr">When you leave</legend>
+        <div class="head"><span class="cap" aria-hidden="true">Leave at</span><span class="cap">Stops that still get you there</span></div>
+        <div class="row" id="clock"></div>
+      </fieldset>
+    <p class="sr" id="say" role="status"></p>
+  </div>
+
+  <section class="all" aria-labelledby="h-all">
+    <h2 id="h-all"></h2>
+    <div class="chart">
+      <div class="plot" id="plot">
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+          <path class="grid" id="grid"/>
+          <rect class="corner" id="corner" x="0" y="0" width="0" height="0"/>
+          <path class="dots" id="p-dots"/><path class="lit" id="p-lit"/>
+          <path class="edge" id="edge"/>
+          <path class="base" id="base-1"/><path class="mark" id="base-2"/><path class="hole" id="base-3"/>
+          <path class="mine" id="p-mine"/><path class="me" id="p-me"/><path class="hover" id="p-hover"/>
+        </svg>
+        <div id="ticks" aria-hidden="true"></div>
+        <div id="p-letters" aria-hidden="true"></div>
+        <div class="tip" id="p-tip" hidden></div>
+      </div>
+    </div>
+    <div class="read">
+      <p>Each dot is one stop. Left is sooner and down is cheaper, so the stops worth using sit along the lower left edge.<span id="shaded" hidden> Everything in the shaded corner is at least as early and as cheap as your pick.</span></p>
+      <ul class="facts" id="facts"></ul>
+    </div>
+    <details class="table" id="table">
+      <summary></summary>
+      <div class="scroll" tabindex="0" role="region" aria-labelledby="h-all"></div>
+    </details>
+  </section>
+
+  <section class="yours">
+    <div>
+      <h2>Your own trip</h2>
+      <p>trip-planner is a free skill for Claude, Codex and other AI agents. Install it, then ask in plain words: “Cheapest way from Milton to Square One at 9 pm, mixing Uber and transit?”</p>
+      <p><a href="https://github.com/RZ-Logic/trip-planner-skill#-quick-start">Every way to install it</a></p>
+    </div>
+    <div>
+      <p class="cap">In Claude Code</p>
+      <pre>/plugin marketplace add RZ-Logic/trip-planner-skill
+/plugin install trip-planner@rz-logic-skills</pre>
+    </div>
+  </section>
+
+  <div class="notes">
+    <section>
+      <h2>Where the numbers come from</h2>
+      <p id="n-source"></p>
+      <p>Uber prices are worked out from its Ontario rate card of February 2024, the last one found, with sales tax and without surge pricing. Uber has set each price upfront since, so these are estimates. On 1 January 2027 Uber’s own averages for 13 routes around Toronto ran from 13% below these estimates to 24% above. Fares are what an adult pays with a PRESTO card, or in cash on Milton Transit, which takes no cards on board.</p>
+    </section>
+    <section>
+      <h2>What a map app shows</h2>
+      <p>Asked on 12 October 2026 for the same trip at 21:00 on a weekday, Google Maps’ phone app offered two plans that mix a ride with transit: a Lyft to Bronte Road at Highway 407 or to Trafalgar Road, then a GO bus. The price it showed left out the Lyft. The Transit app and Citymapper offered no such plan.</p>
+      <p><a href="https://github.com/RZ-Logic/trip-planner-skill/blob/main/plugins/trip-planner/skills/trip-planner/references/sources.md#7-map-apps-what-they-can-and-cannot-do">What was asked, and what each app showed</a></p>
+    </section>
+    <section>
+      <h2>This page</h2>
+      <p>It plans nothing itself: it looks up what the planner answered for each stop and compares the answers. It sends nothing and stores nothing; GitHub, its host, logs visits. Buses and trains are drawn from stop to stop, and the Uber as a simple curve.</p>
+      <p><a href="https://github.com/RZ-Logic/trip-planner-skill/tree/main/demo">This page’s code and tests</a> <a href="https://github.com/RZ-Logic/trip-planner-skill">The whole repo</a></p>
+    </section>
+    <section>
+      <h2>Left out</h2>
+      <p>Delays, surge pricing, Uber’s cheaper Wait &amp; Save, and the runners-up that the planner prints below its list. The planner itself does more than this page shows: it works back from a deadline, prices tolls and parking for a drive, plans park and ride, and warns about what its data cannot vouch for.</p>
+      <p><a href="https://github.com/RZ-Logic/trip-planner-skill#-limitations">Known limits of the planner</a></p>
+    </section>
+  </div>
+
+  <p class="credits">Map and driving distances: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, routed by OSRM (<a href="https://www.openstreetmap.org/fixthemap">report a map error</a>). GO Transit: Data used in this product or service is provided with the permission of Metrolinx. Metrolinx makes no representations or warranties of any kind, express or implied, with respect to the Data and assumes no responsibility for the accuracy or currency of the data used in this product or service. Contains information licensed under the Open Government Licence - Ontario - Metrolinx. Contains information licensed under the Open Government Licence – Milton. Contains information licensed under the Open Government Licence – Town of Oakville. MiWay: City of Mississauga open data. Brampton Transit: City of Brampton open data, adapted, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Burlington Transit: City of Burlington open data. Not connected with Uber, Lyft or any transit agency.</p>
+</main>
+
+<footer class="foot">
+  <span>Built by <a href="https://github.com/RZ-Logic">Rizwan Ahmed</a></span>
+  <span id="f-made"></span>
+</footer>
+
+</div>
+
+<script src="data.js"></script>
+<script>
+(() => {
+'use strict';
+const D = window.RECORDED;
+const $ = (id) => document.getElementById(id);
+if (!D) {               // data.js did not arrive
+  document.querySelectorAll('.ways, .sim, .board, .all').forEach((part) => part.remove());
+  $('lost').hidden = false;
+  return;
+}
+
+// ---------------------------------------------------------------- the recording (its format is described in data.js)
+const boardings = [];
+for (const [route, path, to, off, arrives, ...board] of D.vehicles)
+  for (let i = 0; i < board.length; i += 3) {
+    const [agency, number, name, mode] = D.routes[route];
+    boardings.push({ agency, number, name, mode, path, to, off, arrives, from: board[i], on: board[i + 1], departs: board[i + 2] });
+  }
+const paths = D.paths.map((steps) => {
+  const points = [];
+  for (let i = 0, x = 0, y = 0; i < steps.length; i += 2) points.push([x += steps[i], y += steps[i + 1]]);
+  return points;
+});
+
+// Whole dollars as the planner prints them: a half goes to the even dollar.
+const whole = (...cents) => {
+  const sum = cents.reduce((all, c) => all + c / 100, 0), up = Math.round(sum);
+  return sum % 1 === .5 && up % 2 ? up - 1 : up;
+};
+const fare = (i) => ({ cents: D.fares[i][0], parts: D.fares[i].slice(1) });
+const MAP = { wide: 10000, high: 6650, metre: .305 }, SPAN = { from: 20, to: 225, dear: 58 };
+
+const runs = D.runs.map((r) => {
+  const uber = { arrives: r.uber[0], cents: r.uber[1], price: whole(r.uber[1]), toll: whole(r.uber[2]) };
+  const alone = r.transit && { leave: r.transit[0], arrives: r.transit[1], cents: fare(r.transit[2]).cents };
+  const plans = r.plans.map(([stop, fareId, book, arrives, missed, ...legs]) => {
+    const [name, agency, x, y, km, min, ride] = D.stops[stop], paid = fare(fareId);
+    return {
+      stop, name: D.names[name], agency: D.agencies[agency], km, min, ride, paid, book, arrives, missed,
+      legs: legs.map((i) => boardings[i]), changes: legs.length - 1, price: whole(ride, paid.cents),
+      x, y: Math.max(y, 120),                          // Georgetown GO is 8 km above the map: drawn at its edge
+      off: y < 0,
+      s: Math.min(1, (arrives - r.at - SPAN.from) / (SPAN.to - SPAN.from)),     // on the chart, 0 to 1
+      t: 1 - (ride + paid.cents) / 100 / SPAN.dear,
+    };
+  });
+  return { at: r.at, stops: r.stops, places: r.places, uber, alone, plans, list: r.list.map((i) => plans[i]) };
+});
+
+// ---------------------------------------------------------------- the rule
+// One stop beats another when it is no later, no dearer and needs no more changes, and is better on one of the three.
+const beats = (a, b) => a.arrives <= b.arrives && a.price <= b.price && a.changes <= b.changes
+  && (a.arrives < b.arrives || a.price < b.price || a.changes < b.changes);
+
+// A stop that nothing beats can still be missing from the planner's list, for one of three reasons.
+function whyLeftOut(run, p) {
+  const saved = (run.uber.cents - p.ride - p.paid.cents) / 100;
+  if (saved < run.uber.cents / 500) return `The planner still leaves it out: it asks for a fifth off the Uber’s price, and this takes off ${money(saved * 100)}.`;
+  const ahead = run.alone ? run.alone.arrives - p.arrives : 60;
+  if (ahead <= 0) return `The planner still leaves it out: transit alone gets you there ${ahead ? 'sooner' : 'at the same time'}${run.alone.cents < p.ride + p.paid.cents ? ', for less' : ''}.`;
+  if (ahead < 10) return `The planner still leaves it out: it asks for a 10-minute lead over transit alone, and this has ${ahead}.`;
+  // To the planner, prices this close are the same price. Then the earlier stop wins, or within 3 minutes the simpler one.
+  const other = run.list.find((q) => q.arrives <= p.arrives + 3 && q.ride + q.paid.cents <= p.ride + p.paid.cents + sameCents(run));
+  if (!other) return '';
+  const name = other.name === p.name ? 'another stop of this name' : other.name;
+  const later = other.arrives - p.arrives, dearer = other.price - p.price, more = other.changes - p.changes;
+  if (!later && !dearer && !more) return `It ties with ${name}, which is on the planner’s list.`;
+  return `The planner ranks ${name} ahead of it: ${some([
+    later ? `${count(Math.abs(later), 'minute')} ${later < 0 ? 'sooner' : 'later'}` : 'as early',
+    dearer ? `$${Math.abs(dearer)} ${dearer < 0 ? 'cheaper' : 'dearer'}` : 'the same price',
+    more ? `${Math.abs(more)} ${more < 0 ? 'fewer' : 'more'} ${more * more > 1 ? 'changes' : 'change'}` : '']).join(', ')}.`;
+}
+const sameCents = (run) => Math.max(100, run.uber.cents / 20);
+const letter = (run, p) => 'ABCDEFGH'[run.list.indexOf(p)];
+
+// ---------------------------------------------------------------- words
+const clock = (min) => `${String(Math.floor(min / 60) % 24).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+const money = (cents) => `$${(cents / 100).toFixed(2)}`;
+const count = (n, one, many = one + 's') => `${n.toLocaleString('en-CA')} ${n === 1 ? one : many}`;
+const day = (iso, options) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', options);
+const changes = (n) => (n ? count(n, 'change') : 'no change');
+const NUMBERS = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+
+const some = (list) => list.filter((x) => x !== null && x !== undefined && x !== '');
+function el(tag, attributes, ...inside) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes || {}))
+    if (key === 'class') node.className = value; else if (key.startsWith('on')) node[key] = value; else node.setAttribute(key, value);
+  node.append(...some(inside));
+  return node;
+}
+function fill(box, ...inside) { box.replaceChildren(...some(inside)); }
+
+// ---------------------------------------------------------------- state
+// The evening shown, the stop the visitor wants, that stop in this evening (null when it is too late there), whether the
+// planner's list is open, how many stops beat each try, the stops that beat this one, and the stop pointed at.
+let run, wanted = null, mine = null, shown = false, tries = [], lit = new Set(), under = null;
+const still = matchMedia('(prefers-reduced-motion: reduce)'), finger = matchMedia('(pointer: coarse)');
+const dot = (x, y) => `M${x} ${y}h.1`;
+const onMap = (plans) => plans.map((p) => dot(p.x, p.y)).join('');
+const onChart = (plans) => plans.map((p) => dot(p.s * 1000, p.t * 1000)).join('');
+const set = (id, d) => $(id).setAttribute('d', d);
+
+// ---------------------------------------------------------------- drawing a trip
+const size = (points) => points.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i][0], y - points[i][1]), 0);
+function curve([ax, ay], [bx, by]) {
+  const mx = (ax + bx) / 2 + (by - ay) * .14, my = (ay + by) / 2 - (bx - ax) * .14, points = [];
+  for (let i = 0; i <= 24; i++) {
+    const t = i / 24, u = 1 - t;
+    points.push([u * u * ax + 2 * u * t * mx + t * t * bx, u * u * ay + 2 * u * t * my + t * t * by]);
+  }
+  return points;
+}
+function cut(points, length) {       // the first `length` of a line
+  let d = `M${points[0].map(Math.round).join(' ')}`;
+  for (let i = 1; i < points.length && length > 0; i++) {
+    const [ax, ay] = points[i - 1], [bx, by] = points[i], step = Math.hypot(bx - ax, by - ay), share = step ? Math.min(1, length / step) : 1;
+    d += `L${Math.round(ax + (bx - ax) * share)} ${Math.round(ay + (by - ay) * share)}`;
+    length -= step;
+  }
+  return d;
+}
+let frame = 0;
+function animate(ms, draw) {
+  cancelAnimationFrame(frame);
+  if (still.matches || document.hidden) return draw(1);
+  const from = performance.now();
+  const tick = (now) => {
+    const t = Math.min(1, Math.max(0, now - from) / ms);
+    draw(1 - (1 - t) ** 3);
+    if (t < 1) frame = requestAnimationFrame(tick);
+  };
+  frame = requestAnimationFrame(tick);
+}
+function drawTrip(p) {
+  const parts = [];
+  if (p) {
+    let here = [p.x, p.y];
+    parts.push(['car', curve(D.start.slice(1), here)]);
+    for (const leg of p.legs) {
+      const ride = paths[leg.path].slice(leg.on, leg.off + 1);
+      parts.push(['foot', [here, ride[0]]], ['bus', ride]);
+      here = ride[ride.length - 1];
+    }
+    parts.push(['foot', [here, D.end.slice(1)]]);
+  }
+  const sizes = parts.map(([, points]) => size(points)), all = sizes.reduce((a, b) => a + b, 0);
+  return (share) => {
+    const d = { car: '', bus: '', foot: '' };
+    let left = all * share;
+    parts.forEach(([kind, points], i) => { if (left > 0) d[kind] += cut(points, left); left -= sizes[i]; });
+    for (const kind in d) set(kind, d[kind]);
+  };
+}
+
+// ---------------------------------------------------------------- the card: what you picked
+// What each vehicle adds to the fare. The parts of a fare come in the order of the trip, one for every agency in turn.
+function fares(p) {
+  let last = -1;
+  return p.legs.map((leg) => {
+    const part = p.paid.parts.findIndex(([agency], i) => i >= last && agency === leg.agency);
+    if (part < 0 || part === last) return 'no extra fare';
+    last = part;
+    return p.paid.parts[part][1] ? money(p.paid.parts[part][1]) : 'no extra fare';
+  });
+}
+function steps(p) {
+  const costs = fares(p);
+  const rows = [el('li', { class: 'by-car' }, el('time', {}, `by ${clock(p.book)}`),
+    el('span', {}, el('b', {}, 'Book the Uber'), ` ${p.km} km, ${p.min} min, about $${whole(p.ride)}`))];
+  for (const leg of p.legs) {
+    const what = leg.mode === 'train' ? `${D.agencies[leg.agency].replace(' Transit', '')} train, ${leg.name}` : `${D.agencies[leg.agency]} ${leg.number}`;
+    rows.push(el('li', {}, el('time', {}, clock(leg.departs)),
+      el('span', {}, el('b', {}, what), ` to ${D.names[leg.to]}, ${costs.shift()}`)));
+  }
+  rows.push(el('li', {}, el('time', {}, clock(p.arrives)), el('span', {}, el('b', {}, D.end[0]))));
+  return el('ol', { class: 'steps' }, ...rows);
+}
+function three(p) {
+  const saved = run.uber.price - p.price, late = p.arrives - run.uber.arrives;
+  const box = (name, value, note) => el('div', {}, el('dt', {}, name), el('dd', {}, value, el('small', {}, note)));
+  return el('dl', { class: 'three' },
+    box('Price', `$${p.price}`, saved > 0 ? `$${saved} less than Uber` : saved ? `$${-saved} more than Uber` : 'same as Uber'),
+    box('Arrive', clock(p.arrives), `${late} min after Uber`),
+    box('Changes', p.changes ? String(p.changes) : 'None', p.changes ? `${NUMBERS[p.legs.length]} vehicles` : p.legs[0].mode === 'train' ? 'one train' : 'one bus'));
+}
+function verdict(p) {
+  if (lit.size) {
+    return el('div', { class: 'verdict' }, el('b', {}, String(lit.size)),
+      el('div', {}, el('strong', {}, lit.size === 1 ? 'stop beats it' : 'stops beat it'),
+        el('span', {}, `${lit.size === 1 ? 'It is lit up' : 'They are lit up'}: no later, no dearer and no more changes.`)));
+  }
+  const listed = run.list.includes(p);
+  const check = el('div', {});
+  check.innerHTML = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" opacity=".45"/><path d="M12.500 20.800l5.200 5.200l10 -11.500"/></svg>';
+  return el('div', { class: 'verdict' }, check, el('div', {}, el('strong', {}, 'Nothing beats it'),
+    el('span', {}, listed ? `It is stop ${letter(run, p)} on the planner’s list.` : whyLeftOut(run, p))));
+}
+const KNOWN = [['Oakville GO', 'Oakville GO'], ['Lisgar GO', 'Lisgar GO'], ['Milton GO', 'Milton GO']];
+const known = (start) => run.plans.filter((p) => p.name.startsWith(start)).sort((a, b) => a.price - b.price || a.arrives - b.arrives)[0];
+function knownButtons() {
+  return el('div', { class: 'known' }, ...KNOWN.map(([label, start]) => {
+    const p = known(start), b = el('button', { type: 'button', onclick: () => p && choose(p) }, label);
+    if (!p) { b.disabled = true; b.title = `The planner offers no trip from here at ${clock(run.at)}`; }
+    return b;
+  }));
+}
+function card() {
+  const box = $('pick');
+  if (!mine) {
+    fill(box, el('p', { class: 'cap' }, wanted ? 'Not at this hour' : 'Your move'),
+      el('h2', {}, wanted ? `At ${clock(run.at)} the planner offers no trip from ${wanted.name}` : 'Pick a stop'),
+      el('p', { class: 'how' }, `Every dot is a stop where a bus or train still gets you to ${D.end[0]}. ${finger.matches ? 'Tap' : 'Click'} the one you would use.`),
+      el('p', { class: 'how' }, 'Any stop that beats yours lights up: no later, no dearer and no more changes. Keep going until none do.'),
+      el('p', { class: 'how' }, 'Or start with a station:'), knownButtons());
+  } else {
+    fill(box,
+      el('p', { class: 'cap' }, `Get out at · ${mine.agency}`), el('h2', {}, mine.name), verdict(mine), three(mine), steps(mine),
+      mine.missed ? el('p', { class: 'miss' }, `Miss the ${clock(mine.legs[0].departs)} and you arrive at ${clock(mine.missed)}.`) : null,
+      tries.length > 1 ? el('p', { class: 'tries' }, 'Your tries: ', ...tries.flatMap((n, i) => [i ? ' → ' : '', i === tries.length - 1 ? el('b', {}, String(n)) : String(n)])) : null);
+  }
+  box.classList.remove('new'); void box.offsetWidth; box.classList.add('new');
+}
+
+// ---------------------------------------------------------------- the planner's list
+function answer() {
+  const n = run.list.length, box = $('answer');
+  const toggle = el('button', { type: 'button', class: shown ? '' : 'solid', 'aria-expanded': String(shown), id: 'show', onclick: () => {
+    shown = !shown;
+    answer(); marks();
+    $('show').focus({ preventScroll: true });
+    if (shown) say(`The planner’s list: ${run.list.map((p) => `${p.name}, $${p.price}, ${clock(p.arrives)}`).join('. ')}.`);
+  } }, shown ? 'Hide the list' : 'Show the planner’s list');
+  const again = el('button', { type: 'button', class: 'quiet', onclick: () => { shown = false; wanted = null; go(FIRST); } }, 'Start over');
+  fill(box,
+    el('p', { class: 'cap' }, `The planner, leaving at ${clock(run.at)}`),
+    el('p', { class: 'said' }, `It checked all ${run.places} places to get out and picked ${NUMBERS[n]}.`),
+    shown ? el('ol', { class: 'list' }, ...run.list.map((p) => el('li', {}, el('button', { type: 'button', 'aria-pressed': String(p === mine), onclick: () => {
+      choose(p, false);
+      $('answer').querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+    } },
+      el('span', { class: 'letter' + (p === mine ? ' on' : ''), 'aria-hidden': 'true' }, letter(run, p)), el('span', {}, p.name),
+      el('span', { class: 'cost' }, `$${p.price}   ${clock(p.arrives)}`, el('small', {}, changes(p.changes))))))) : null,
+    el('div', { class: 'acts' }, toggle, wanted || shown || run.at !== FIRST ? again : null));
+}
+
+// ---------------------------------------------------------------- the dots
+let trip = () => {}, was = new Map();      // `was`: each stop as it was at the hour shown before
+// `move` takes the chart from the last hour to this one. `wave` draws the trip and lights the better stops, nearest first.
+function paint(move, wave) {
+  const spot = (p) => { const from = was.get(p) || p; return [(from.s + (p.s - from.s) * move) * 1000, (from.t + (p.t - from.t) * move) * 1000]; };
+  const chart = (plans) => plans.map((p) => dot(...spot(p))).join('');
+  const on = [...lit].slice(0, Math.ceil(lit.size * wave)), one = mine ? [mine] : [];
+  trip(wave);
+  set('m-lit', onMap(on)); set('p-lit', chart(on)); set('p-dots', chart(run.plans));
+  for (const id of ['m-mine', 'm-me']) set(id, onMap(one));
+  for (const id of ['p-mine', 'p-me']) set(id, chart(one));
+  const [x, y] = mine ? spot(mine) : [0, 1000];
+  for (const [key, value] of Object.entries({ y, width: x, height: 1000 - y })) $('corner').setAttribute(key, value);
+}
+function marks() {
+  $('board').classList.toggle('picked', !!mine);
+  $('plot').classList.toggle('picked', !!mine);
+  $('shaded').hidden = !mine;
+  const named = shown ? run.list : [];
+  const badge = (left, top) => (p) => el('span', { class: 'letter' + (p === mine ? ' on' : ''), style: `left:${left(p)}%;top:${top(p)}%` }, letter(run, p));
+  $('m-letters').replaceChildren(...named.map(badge((p) => p.x / 100, (p) => p.y / 66.5)));
+  $('p-letters').replaceChildren(...named.map(badge((p) => p.s * 100, (p) => p.t * 100)));
+  set('edge', named.map((p, i) => `${i ? 'L' : 'M'}${p.s * 1000} ${p.t * 1000}`).join(''));
+  point(null);
+}
+function axes() {
+  const lines = [], ticks = [], at = (min) => (min - SPAN.from) / (SPAN.to - SPAN.from);
+  for (let d = 0; d <= 50; d += 10) {
+    lines.push(`M0 ${1000 - d / SPAN.dear * 1000}H1000`);
+    ticks.push(el('span', { class: 'tick y', style: `top:${100 - d / SPAN.dear * 100}%` }, `$${d}`));
+  }
+  for (let m = Math.ceil((run.at + SPAN.from) / 30) * 30; m <= run.at + SPAN.to; m += 30)
+    if (m % 60 === 0 || innerWidth > 740) ticks.push(el('span', { class: 'tick x', style: `left:${at(m - run.at) * 100}%` }, clock(m)));
+  ticks.push(el('span', { class: 'axis y' }, 'Price'), el('span', { class: 'axis x' }, 'Arrival'));
+  const ends = [['Uber all the way', run.uber], ...(run.alone ? [['Transit alone', run.alone]] : [])].map(([name, way]) => ({ name, s: at(way.arrives - run.at), t: 1 - way.cents / 100 / SPAN.dear }));
+  for (const id of ['base-1', 'base-2', 'base-3']) set(id, onChart(ends));
+  for (const e of ends) ticks.push(el('span', { class: 'name', style: `left:calc(${e.s * 100}% + .7rem);top:calc(${e.t * 100}% - .5rem)` }, e.name));
+  set('grid', lines.join(''));
+  $('ticks').replaceChildren(...ticks);
+}
+function facts() {
+  const more = run.plans.filter((p) => p.price > run.uber.price).length;
+  const late = run.alone ? run.plans.filter((p) => p.arrives >= run.alone.arrives).length : 0;
+  const best = run.plans.filter((p) => !run.plans.some((q) => beats(q, p))).length, beyond = run.plans.filter((p) => p.s === 1).length;
+  const fact = (n, text) => el('li', {}, el('b', {}, String(n)), el('span', {}, text));
+  $('h-all').textContent = `All ${run.plans.length} stops, leaving at ${clock(run.at)}`;
+  fill($('facts'),
+    run.alone ? fact(late, 'get you there no sooner than transit alone.') : null,
+    fact(more, 'cost more than staying in the Uber.'),
+    fact(best, 'have nothing that beats them.'),
+    fact(run.list.length, `are on the planner’s list. It counts prices within $${whole(sameCents(run))} of each other as equal, and drops stops that save less than a fifth of the Uber’s price${run.alone ? ' or gain less than 10 minutes on transit alone' : ''}.`),
+    beyond ? fact(beyond, beyond > 1 ? 'arrive after the right edge of the chart and are drawn on it.' : 'arrives after the right edge of the chart and is drawn on it.') : null);
+}
+
+// Every stop as a table, made when it is opened. A name in it picks that stop.
+function table() {
+  const box = $('table');
+  box.querySelector('summary').textContent = `All ${run.plans.length} stops as a table`;
+  if (!box.open) return box.querySelector('.scroll').replaceChildren();
+  const row = (tag, cells) => el('tr', {}, ...cells.map(([text, kind], i) => el(i ? tag : 'th', { class: kind || '', scope: tag === 'th' ? 'col' : 'row' }, text)));
+  const rows = run.plans.map((p) => [p, run.plans.filter((q) => beats(q, p)).length])
+    .sort(([a, m], [b, n]) => m - n || a.arrives - b.arrives || a.price - b.price);
+  box.querySelector('.scroll').replaceChildren(el('table', {},
+    el('thead', {}, row('th', [['Stop'], ['Agency', 'wide'], ['Uber', 'n wide'], ['Price', 'n'], ['Arrive', 'n'], ['Changes', 'n mid'], ['Beaten by', 'n']])),
+    el('tbody', {}, ...rows.map(([p, n]) => row('td', [[el('button', { type: 'button', onclick: () => { choose(p); $('board').scrollIntoView(); } }, p.name)], [p.agency, 'wide'], [`${p.km} km`, 'n wide'], [`$${p.price}`, 'n'], [clock(p.arrives), 'n'], [String(p.changes), 'n mid'], [String(n), 'n']])))));
+}
+
+// The prices and times at the top. A new table each time: Safari keeps the column widths it gave to cells that were empty.
+function ways() {
+  const row = (name, ...cells) => el('tr', {}, el('th', { scope: 'row' }, name), ...cells);
+  const cell = (text) => el('td', {}, text), both = (...inside) => el('td', { colspan: 2 }, ...inside);
+  $('ways').replaceWith(el('table', { class: 'ways', id: 'ways' }, el('caption', { class: 'cap' }, `Leaving at ${clock(run.at)}`), el('tbody', {},
+    row('Uber all the way', cell(`$${run.uber.price}`), cell(clock(run.uber.arrives))),
+    row('Transit alone', ...run.alone ? [cell(money(run.alone.cents)), cell(clock(run.alone.arrives))] : [both('not at this hour')]),
+    row('Uber, then transit', both(`${run.plans.length} stops`, el('span', { class: 'more' }, ' to choose from'))))));
+}
+
+// ---------------------------------------------------------------- what happens
+const say = (text) => { $('say').textContent = text; };
+function judge() {
+  const away = (p) => Math.hypot(p.x - mine.x, p.y - mine.y);
+  lit = new Set(mine ? run.plans.filter((p) => beats(p, mine)).sort((a, b) => away(a) - away(b)) : []);
+  trip = drawTrip(mine);
+}
+function choose(p, counts = true) {       // `counts`: picked by the visitor, not read from the planner's list
+  if (p === mine) return;
+  wanted = mine = p; was = new Map();
+  judge();
+  tries = counts ? [...tries, lit.size] : [];
+  card(); answer(); marks();
+  animate(700, (share) => paint(1, share));
+  say(`${p.name}: ${lit.size ? count(lit.size, 'stop beats it', 'stops beat it') : 'nothing beats it'}. $${p.price}, arriving at ${clock(p.arrives)}, ${changes(p.changes)}.`);
+}
+// The place the visitor wants, at the hour shown. Stops within 200 m are one place to the planner, which names it after
+// the stop that works best, so at another hour it can have the name of the platform or the corner next to it.
+function there(place) {
+  const away = (p) => Math.hypot(p.x - place.x, p.y - place.y) - (p.stop === place.stop ? 1 : 0);
+  const near = run.plans.reduce((a, b) => (away(b) < away(a) ? b : a));
+  return away(near) <= 200 * MAP.metre ? near : null;
+}
+const FIRST = 21 * 60;
+function go(at) {
+  const before = new Map(run ? run.plans.flatMap((p) => [[p.stop, p], [p.name, p]]) : []);
+  run = runs.find((r) => r.at === at);
+  was = new Map(run.plans.map((p) => [p, before.get(p.stop) || before.get(p.name)]));
+  mine = wanted && there(wanted);
+  judge();
+  tries = mine ? [lit.size] : [];
+  document.querySelector(`#clock input[value="${at}"]`).checked = true;
+  ways(); card(); answer(); axes(); facts(); table(); marks();
+  set('m-dots', onMap(run.plans));
+  animate(450, (share) => paint(share, 1));
+  if (before.size) say(`Leaving at ${clock(at)}: ${run.plans.length} stops. ${wanted && !mine ? `The planner offers no trip from ${wanted.name}` : mine ? `${mine.name}: ${lit.size ? count(lit.size, 'stop beats it', 'stops beat it') : 'nothing beats it'}.` : ''}`);
+}
+
+// ---------------------------------------------------------------- pointing at a stop, on the map or on the chart
+const PLANES = { m: { box: $('map'), at: (p) => [p.x / MAP.wide, p.y / MAP.high] }, p: { box: $('plot'), at: (p) => [p.s, p.t] } };
+let mouse = true;       // a click event does not say in every browser whether a finger made it
+function nearest(plane, e) {
+  const r = plane.box.getBoundingClientRect(), reach = mouse ? 26 : 44;
+  let best = null, gap = reach;
+  for (const p of run.plans) {
+    const [x, y] = plane.at(p);
+    const away = Math.hypot(e.clientX - r.left - x * r.width, e.clientY - r.top - y * r.height) - (lit.has(p) ? (mouse ? 3 : 14) : 0);
+    if (away < gap) { gap = away; best = p; }
+  }
+  return best;
+}
+function point(p, loud) {
+  under = p;
+  const named = p || mine;
+  for (const [key, plane] of Object.entries(PLANES)) {
+    set(`${key}-hover`, p && p !== mine ? (key === 'm' ? onMap : onChart)([p]) : '');
+    const tip = $(`${key}-tip`);
+    tip.hidden = !named || (key === 'p' && !p);
+    if (tip.hidden) continue;
+    const [x, y] = plane.at(named);
+    tip.replaceChildren(named.name, ...(named.off ? [el('span', {}, 'off the map, further up')] : key === 'p' ? [el('span', {}, `$${named.price}, arrives ${clock(named.arrives)}`)] : []));
+    // above the stop, or the first place around it that hides fewer of the marks with a letter or a ring
+    tip.style.left = '0';
+    const wide = plane.box.clientWidth, high = plane.box.clientHeight, w = tip.offsetWidth, h = tip.offsetHeight, px = x * wide, py = y * high;
+    const marks = (shown ? run.list.filter((q) => q !== named) : []).map(plane.at);
+    if (key === 'm') marks.push(...[D.start, D.end].map(([, a, b]) => [a / MAP.wide, b / MAP.high]));
+    const hides = ([l, t]) => marks.filter(([a, b]) => Math.abs(a * wide - l - w / 2) < w / 2 + 11 && Math.abs(b * high - t - h / 2) < h / 2 + 11).length;
+    const over = py - h - 11, below = py + 11, beside = py - h / 2, middle = Math.max(4, Math.min(px - w / 2, wide - w - 4));
+    const free = [[middle, over], [middle, below], [px + 14, beside], [px - w - 14, beside], [px - 11, over], [px + 11 - w, over], [px - 11, below], [px + 11 - w, below]]
+      .filter(([l, t]) => l >= 4 && l + w <= wide - 4 && t >= 0 && t + h <= high);
+    const best = free.length ? free.reduce((a, b) => (hides(b) < hides(a) ? b : a)) : [middle, Math.max(0, Math.min(below, high - h))];
+    tip.style.left = `${best[0]}px`; tip.style.top = `${best[1]}px`;
+    tip.hidden = key === 'm' && named === mine && hides(best) > 0;         // no free place: the card has the name as well
+  }
+  if (loud && p) say(p.name);
+}
+for (const plane of Object.values(PLANES)) {
+  plane.box.addEventListener('pointerdown', (e) => { mouse = e.pointerType === 'mouse'; });
+  plane.box.addEventListener('pointermove', (e) => { mouse = e.pointerType === 'mouse'; if (mouse) { const p = nearest(plane, e); if (p !== under) point(p); } });
+  plane.box.addEventListener('pointerleave', () => point(null));
+  plane.box.addEventListener('click', (e) => { if (e.target.closest('a')) return; const p = nearest(plane, e); if (p) choose(p); });
+}
+// Arrow keys: the closest stop that lies mostly that way.
+const WAYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+$('map').addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('a')) return;
+  const way = WAYS[e.key], from = under || mine || { x: D.start[1], y: D.start[2] };
+  if (way) {
+    e.preventDefault();
+    let best = null, least = Infinity;
+    for (const p of run.plans) {
+      const ahead = (p.x - from.x) * way[0] + (p.y - from.y) * way[1], aside = Math.abs((p.x - from.x) * way[1]) + Math.abs((p.y - from.y) * way[0]);
+      if (ahead > 0 && ahead + aside * 2.5 < least) { least = ahead + aside * 2.5; best = p; }
+    }
+    if (best) point(best, true);
+  } else if ((e.key === 'Enter' || e.key === ' ') && under) {
+    e.preventDefault();
+    choose(under);
+  } else if (e.key === 'Escape') point(null);
+});
+$('map').addEventListener('blur', () => point(null));
+
+// ---------------------------------------------------------------- once
+const most = Math.max(...runs.map((r) => r.plans.length));
+$('clock').append(...runs.map((r) => el('label', {}, el('input', { type: 'radio', name: 'at', value: r.at, autocomplete: 'off', onchange: () => go(r.at) }),
+  el('span', { class: 'bar', style: `--n:${(r.plans.length / most).toFixed(3)}` }), el('b', {}, clock(r.at)),
+  el('small', {}, String(r.plans.length), el('span', { class: 'sr' }, ' stops')))));
+set('streets', paths.map((points) => `M${points.map((p) => p.join(' ')).join('L')}`).join(''));
+set('leader', `M${D.start[1]} ${D.start[2]}V3000`);
+for (const id of ['ends-1', 'ends-2', 'ends-3']) set(id, dot(D.start[1], D.start[2]) + dot(D.end[1], D.end[2]));
+const first = runs.find((r) => r.at === FIRST);
+$('n-source').textContent = `trip-planner ${D.version} worked out every trip here, from ${D.start[0]} to ${D.end[0]}, on ${day(D.made, { day: 'numeric', month: 'long', year: 'numeric' })} from the agencies’ published timetables. At ${clock(FIRST)} it found ${first.stops.toLocaleString('en-CA')} stops within reach of a ride. Stops close together count as one, which makes ${first.places} places, and from ${first.plans.length} of them transit still gets you there. Each trip allows ${D.allow[0]} minutes for the driver to come, at least ${D.allow[1]} to reach the stop and ${D.allow[2]} to spare. No price here includes a toll: if the driver takes Highway 407 on an Uber all the way at ${clock(FIRST)}, that adds about $${first.uber.toll} or more.`;
+$('f-made').textContent = `Timetables for ${day(D.day, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`;
+$('table').addEventListener('toggle', table);
+addEventListener('resize', () => { axes(); point(under); });
+go(FIRST);
+})();
+</script>
+</body>
+</html>

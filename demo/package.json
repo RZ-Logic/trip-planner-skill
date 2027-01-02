@@ -1,0 +1,16 @@
+{
+  "name": "trip-planner-demo",
+  "private": true,
+  "type": "module",
+  "description": "Test tools for demo/index.html. The page itself needs none of this.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=spec \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

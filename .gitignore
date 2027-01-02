@@ -1,5 +1,7 @@
 __pycache__/
 *.pyc
 dist/
+node_modules/
+demo/shots/
 .DS_Store
 .env

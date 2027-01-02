@@ -4,6 +4,12 @@ Releases of the trip-planner skill. Before shipping, each release was reviewed b
 agents (separate sessions with no part in the build) or an outside GPT review; agent findings were
 re-checked by a verifier before anything was fixed. Counts are given where they were recorded.
 
+## Unreleased
+
+**Demo page** ([`demo/`](demo/), not part of the skill): one trip on one evening, with the planner's recorded answer
+for every stop from which transit still gets there. Pick where you would leave the Uber, and every stop that beats yours
+lights up.
+
 ## 1.1.0 (2027-01-02)
 
 **In short:** evening trips to a suburb get a plan again: transit as far as it still runs, then a ride. Rides to and

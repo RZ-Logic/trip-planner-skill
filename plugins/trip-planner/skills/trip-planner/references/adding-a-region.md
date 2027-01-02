@@ -77,6 +77,11 @@ Rules:
   has no time zone database (common on Windows).
 - `ride_pricing.booking_fee_tiers` (optional) is a list of `[max_km, fee]` pairs. Keep `uplift` at
   1.0 unless real quotes or the operator's published route averages say otherwise (see
+- `across_border` (optional, with `country`): `[{"name", "outline_source", "outline": [[lat, lon], ...]}]`, the
+  land on the other side of a border that runs close to this region's stops. On a trip that stays in the country,
+  nobody boards or gets off inside an outline (a coach may pass through), and a WARNING names the stops left out.
+  Follow the border line closely where stops stand near it, close the shape on the other side, and test it with
+  places on both banks. Only stretches where a listed feed has stops across the line need one.
   `sources.md` section 4); one quote is not enough to set it. `trip_fee` (optional) is a flat city fee per
   ride, added outside the minimum fare and the uplift. `wait_save` (optional) is `{"range": [low, high],
   "airport_range": [low, high], "max_km": 90}`: what a wait-longer product costs as a share of the estimate,

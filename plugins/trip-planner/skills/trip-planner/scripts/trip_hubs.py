@@ -1126,6 +1126,11 @@ def box_around(lat, lon, meters):
     return {"min_lat": lat - dlat, "max_lat": lat + dlat, "min_lon": lon - dlon, "max_lon": lon + dlon}
 
 
+def box_of(points):
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    return {"min_lat": min(lats), "max_lat": max(lats), "min_lon": min(lons), "max_lon": max(lons)}
+
+
 def box_union(a, b):
     return {"min_lat": min(a["min_lat"], b["min_lat"]), "max_lat": max(a["max_lat"], b["max_lat"]),
             "min_lon": min(a["min_lon"], b["min_lon"]), "max_lon": max(a["max_lon"], b["max_lon"])}
@@ -1147,6 +1152,19 @@ def region_claims(r, lat, lon, cc=None):
     boxes hold Detroit and Buffalo)."""
     return (bool(r.get("bbox")) and in_bbox(lat, lon, r["bbox"])
             and not (cc and r.get("country") and r["country"] != cc))
+
+
+def other_side(regions, region, ends, countries):
+    """(box, outline) of the land across the border (`across_border` of the region files of this region's country),
+    for a trip that stays in that country; [] when an end is abroad, or in no box of its files (Montreal, New York)."""
+    cc = (region or {}).get("country")
+    files = [r for r in regions if cc and r.get("country") == cc]
+    lands = [p["outline"] for r in files for p in r.get("across_border") or []]
+    for (lat, lon), known in zip(ends, countries):
+        if (known not in (None, cc) or not any(r.get("bbox") and in_bbox(lat, lon, r["bbox"]) for r in files)
+                or any(in_outline(lat, lon, o) for o in lands)):
+            return []
+    return [(box_of(o), o) for o in lands]
 
 
 def pick_region(regions, region_arg, lat, lon, country=None):
@@ -1957,6 +1975,8 @@ class Network:
         self.timezones = set()
         self.stop_index = {}  # (feed label, stop_id, lat, lon) -> stop
         self.run_reach = {}   # feed label -> run_reach() of its file
+        self.away = []   # (box, outline) of the land across the border (other_side), for a trip that stays on this one
+        self.stop_away = []   # per stop: inside one of them, so vehicles pass through it but nobody gets on or off
 
     def add_stop(self, name, lat, lon, feed, zone):
         self.stop_name.append(name)
@@ -1964,6 +1984,7 @@ class Network:
         self.stop_lon.append(lon)
         self.stop_feed.append(feed)
         self.stop_zone.append(zone)
+        self.stop_away.append(any(in_bbox(lat, lon, b) and in_outline(lat, lon, o) for b, o in self.away))
         return len(self.stop_name) - 1
 
 
@@ -2402,8 +2423,10 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
                     flag = ("b" if r0[7] in ("2", "3") else "") + ("a" if r1[8] in ("2", "3") else "")
                     if flag:   # phone ahead or tell the driver
                         net.request[(ti, k)] = flag
-                    board = r0[4] and dep <= t_end   # ride on past the window end, but board only inside it
-                    net.conns.append((dep, r1[1] + o + shift + fx, s0, s1, ti, board, r1[5], k))
+                    # ride on past the window end, but board only inside it, and only on this side of the border
+                    board = r0[4] and dep <= t_end and not net.stop_away[s0]
+                    net.conns.append((dep, r1[1] + o + shift + fx, s0, s1, ti, board,
+                                      r1[5] and not net.stop_away[s1], k))
                 added_by[o] += len(net.conns) - n1
     # no service today, but last night's or the next day's trips can still run in the window: warn only when
     # nothing of the feed is in the window, or when the file does not cover the day at all
@@ -4042,6 +4065,7 @@ def plan(args):
     net = Network()
     net.warnings = warnings
     loaded, skipped_far, capped, failed = [], [], [], []
+    net.away = other_side(regions, region, ((o_lat, o_lon), (d_lat, d_lon)), (o_cc, d_cc))
     licences = []   # (label, catalog licence URL) of each discovered feed that loaded, for the SOURCES line
     failed_urls = {}   # label -> urls of a feed that failed, to tell blocked feed hosts from broken feeds
 
@@ -4174,6 +4198,8 @@ def plan(args):
 
     used = sorted({c[2] for c in net.conns} | {c[3] for c in net.conns})
     egress, dest_m = {}, args.dest_walk_m
+    over = [s for s in used if net.stop_away[s]]   # a ride or a walk to a stop across the border is no local one
+    used = [s for s in used if not net.stop_away[s]]
     for attempt in range(2):
         for s in used:
             d = haversine_m(d_lat, d_lon, net.stop_lat[s], net.stop_lon[s])
@@ -4468,6 +4494,19 @@ def plan(args):
                 % (len(pick), final_m / 1000.0))
 
     # ---- candidate hubs: every served stop within ride radius, clustered
+    left = {}   # stops across the border that a ride from either end could reach on this side: name them
+    for s in over:
+        for lat, lon, reach, end in ((o_lat, o_lon, radius_m, "origin"),
+                                     (d_lat, d_lon, max(dest_m, final_m), "destination")):
+            m = haversine_m(lat, lon, net.stop_lat[s], net.stop_lon[s])
+            if m <= reach and m < left.get(net.stop_name[s], (INF,))[0]:
+                left[net.stop_name[s]] = (m, end)
+    if left:
+        names = ["%s (%.1f km from the %s)" % (n, m / 1000.0, end) for n, (m, end)
+                 in sorted(left.items(), key=lambda x: x[1])]
+        warnings.append("stops across the border were left out: %s%s. A ride or a walk there would cross it, which "
+                        "this plan cannot price or time." % (", ".join(names[:3]), ", ..." if names[3:] else ""))
+
     cand = []
     stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
                 for st in (s0, s1)}

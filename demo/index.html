@@ -70,7 +70,7 @@ h1 em { color: var(--ember-text); }
 .ways caption { padding-bottom: .45rem; text-align: left; }
 .ways th, .ways td { padding: .5rem 0 .45rem; border-top: 1px solid var(--hair); font: 400 .9375rem/1.3 var(--sans); text-align: left; }
 .ways td { padding-left: .9rem; font: 500 .9375rem/1.3 var(--mono); color: var(--text); text-align: right; }
-.ways td + td { width: 1px; padding-left: 2.7rem; }
+.ways td + td { width: 5.5rem; }
 
 /* ---- The board ---- */
 .board { display: grid; grid-template: "map side" auto "keys side" auto "clock side" 1fr / minmax(0, 1fr) 24rem; column-gap: 2rem; align-items: start; margin-top: 1.4rem; }
@@ -248,7 +248,7 @@ pre { padding: .8rem .9rem; background: var(--bg); border: 1px solid var(--hair)
   .wrap { padding: 0 1rem; }
   .top { padding-top: 1rem; }
   .more { display: none; }
-  .ways td + td { padding-left: 1.6rem; }
+  .ways td + td { width: 4.4rem; }
   h1 { margin-top: 1.15rem; }
   .lead { margin-top: .6rem; font-size: 1rem; line-height: 1.5; }
   .board { margin-top: 1rem; }
@@ -327,12 +327,12 @@ pre { padding: .8rem .9rem; background: var(--bg); border: 1px solid var(--hair)
       <p class="lead">It’s a Tuesday night in Milton, Ontario, and you need to get to Square One in Mississauga, 30 km away by road. Uber all the way is quick but expensive. Transit alone is cheap but slow. Or leave the Uber partway and catch a bus or train. Where would you get out?</p>
       <p class="sim"><b>These are the planner’s real results,</b> recorded for one evening. Uber prices are estimates, not quotes.</p>
     </div>
-    <table class="ways">
-      <caption class="cap">Leaving at <span id="w-at">21:00</span></caption>
+    <table class="ways" id="ways">
+      <caption class="cap">Leaving at 21:00</caption>
       <tbody>
-        <tr><th scope="row">Uber all the way</th><td id="w-uber"></td><td id="w-uber-at"></td></tr>
-        <tr><th scope="row">Transit alone</th><td id="w-alone"></td><td id="w-alone-at"></td></tr>
-        <tr><th scope="row">Uber, then transit</th><td colspan="2" id="w-stops"></td></tr>
+        <tr><th scope="row">Uber all the way</th></tr>
+        <tr><th scope="row">Transit alone</th></tr>
+        <tr><th scope="row">Uber, then transit</th></tr>
       </tbody>
     </table>
   </div>
@@ -774,6 +774,16 @@ function table() {
     el('tbody', {}, ...rows.map(([p, n]) => row('td', [[el('button', { type: 'button', onclick: () => { choose(p); $('board').scrollIntoView(); } }, p.name)], [p.agency, 'wide'], [`${p.km} km`, 'n wide'], [`$${p.price}`, 'n'], [clock(p.arrives), 'n'], [String(p.changes), 'n mid'], [String(n), 'n']])))));
 }
 
+// The prices and times at the top. A new table each time: Safari keeps the column widths it gave to cells that were empty.
+function ways() {
+  const row = (name, ...cells) => el('tr', {}, el('th', { scope: 'row' }, name), ...cells);
+  const cell = (text) => el('td', {}, text), both = (...inside) => el('td', { colspan: 2 }, ...inside);
+  $('ways').replaceWith(el('table', { class: 'ways', id: 'ways' }, el('caption', { class: 'cap' }, `Leaving at ${clock(run.at)}`), el('tbody', {},
+    row('Uber all the way', cell(`$${run.uber.price}`), cell(clock(run.uber.arrives))),
+    row('Transit alone', ...run.alone ? [cell(money(run.alone.cents)), cell(clock(run.alone.arrives))] : [both('not at this hour')]),
+    row('Uber, then transit', both(`${run.plans.length} stops`, el('span', { class: 'more' }, ' to choose from'))))));
+}
+
 // ---------------------------------------------------------------- what happens
 const say = (text) => { $('say').textContent = text; };
 function judge() {
@@ -806,13 +816,7 @@ function go(at) {
   judge();
   tries = mine ? [lit.size] : [];
   document.querySelector(`#clock input[value="${at}"]`).checked = true;
-  $('w-at').textContent = clock(at);
-  $('w-uber').textContent = `$${run.uber.price}`; $('w-uber-at').textContent = clock(run.uber.arrives);
-  $('w-alone').textContent = run.alone ? money(run.alone.cents) : 'not at this hour';
-  $('w-alone').colSpan = run.alone ? 1 : 2; $('w-alone-at').hidden = !run.alone;
-  $('w-alone-at').textContent = run.alone ? clock(run.alone.arrives) : '';
-  $('w-stops').replaceChildren(`${run.plans.length} stops`, el('span', { class: 'more' }, ' to choose from'));
-  card(); answer(); axes(); facts(); table(); marks();
+  ways(); card(); answer(); axes(); facts(); table(); marks();
   set('m-dots', onMap(run.plans));
   animate(450, (share) => paint(share, 1));
   if (before.size) say(`Leaving at ${clock(at)}: ${run.plans.length} stops. ${wanted && !mine ? `The planner offers no trip from ${wanted.name}` : mine ? `${mine.name}: ${lit.size ? count(lit.size, 'stop beats it', 'stops beat it') : 'nothing beats it'}.` : ''}`);

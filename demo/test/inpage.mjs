@@ -38,6 +38,8 @@ export function look() {
     source: read(document.getElementById('n-source')),
     said: document.getElementById('say').textContent,
     tip: read(document.getElementById('m-tip')),
+    prompt: read(document.getElementById('prompt')),
+    legend: all('.keys > span').map(read).filter(Boolean),
   };
 }
 
@@ -84,7 +86,7 @@ export function layoutProblems() {
   // Texts on the same line need 3 px between them.
   const touch = (a, b) => Math.max(a.left, b.left) - Math.min(a.right, b.right) < 3 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
   const rows = [...all('.top, .ways tr, .three, .steps li, .list button, .acts, .known, .keys, .head, thead tr, tbody tr:nth-child(-n+5), .foot, .facts li').map((row) => [...row.children]),
-    all('.clock b'), all('.clock small'), all('.where, .osm, .north'), all('.tick.x'), [...all('.tick.y'), ...all('.axis.y')], all('.name')];
+    all('.clock b'), all('.clock small'), all('.where, .osm, .north, .prompt'), all('.tick.x'), [...all('.tick.y'), ...all('.axis.y')], all('.name')];
 
   const extra = document.documentElement.scrollWidth - document.documentElement.clientWidth;
   if (extra > 0) found.push(`${extra} px wider than the screen`);
@@ -92,7 +94,7 @@ export function layoutProblems() {
     const boxes = row.filter((el) => el.checkVisibility()).map(textBox).filter(Boolean);
     boxes.forEach((a, i) => boxes.slice(i + 1).filter((b) => touch(a, b)).forEach((b) => found.push(`${name(a.el)} touches ${name(b.el)}`)));
   }
-  for (const [selector, box] of [['.where, #m-tip, .osm', 'map'], ['.scroll thead th', 'table']]) {
+  for (const [selector, box] of [['.where, #m-tip, .osm, .prompt', 'map'], ['.scroll thead th', 'table']]) {
     const edge = document.getElementById(box).getBoundingClientRect();
     for (const el of all(selector)) {
       const own = textBox(el);
@@ -109,6 +111,13 @@ export function layoutProblems() {
   for (const el of all('#m-letters .letter:not(.on)')) {
     const own = el.getBoundingClientRect();
     if (Math.min(own.right, tip.right) - Math.max(own.left, tip.left) > 1 && Math.min(own.bottom, tip.bottom) - Math.max(own.top, tip.top) > 1) found.push(`the name hides ${name(el)}`);
+  }
+  // the prompt on the map hides no stop
+  for (const el of all('.prompt').filter((prompt) => prompt.checkVisibility())) {
+    const own = el.getBoundingClientRect(), map = document.querySelector('#map svg').getBoundingClientRect();
+    const stops = [...document.getElementById('m-dots').getAttribute('d').matchAll(/M([\d.-]+) ([\d.-]+)/g)].map(([, x, y]) => [map.left + x / 10000 * map.width, map.top + y / 6650 * map.height]);
+    const hidden = stops.filter(([x, y]) => x > own.left - 1 && x < own.right + 1 && y > own.top - 1 && y < own.bottom + 1).length;
+    if (hidden) found.push(`the prompt hides ${hidden} stops`);
   }
   for (const el of all('button, .clock label')) {
     const { width, height } = el.getBoundingClientRect();

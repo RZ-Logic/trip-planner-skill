@@ -394,6 +394,19 @@ class PreviousCopy(Downloads):
                 self.assertEqual(th.feed_check(got, SUN, [])[0], True)
 
 
+    def test_a_file_another_run_is_replacing(self):
+        # for an instant Windows refuses to open it too
+        path, real, left = self.download(daily(*OLD)), th.zipfile.ZipFile, [1]
+
+        def busy(*a, **k):
+            if left[0]:
+                left[0] -= 1
+                raise PermissionError(13, "in use")
+            return real(*a, **k)
+        with mock.patch.object(th.zipfile, "ZipFile", busy), mock.patch.object(th.time, "sleep"):
+            self.assertTrue(th.feed_check(path, MON, [])[0])
+
+
 class EarlierFileUsed(Downloads):
     """A trip before the new period starts uses the file kept from the period that still runs."""
 

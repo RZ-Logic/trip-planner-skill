@@ -1469,6 +1469,16 @@ def previous_copy(fid, url):
     return None
 
 
+def _when_free(do):
+    """do(), tried again for a moment while Windows refuses it: another run is reading or replacing the file."""
+    for wait in (0.2, 0.5, 1.0):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(wait)
+    return do()
+
+
 def _remove_quietly(path):
     try:
         os.remove(path)
@@ -1521,14 +1531,12 @@ def fetch_url(fid, url, max_age_h, refresh, warnings=None):
                                  "each inner zip with --feed")
             raise ValueError("not a GTFS zip (missing stops/trips/stop_times)")
         keep_previous(path, tmp)
-        for wait in (0.2, 0.5, 1.0, 0):   # Windows refuses while another run reads or replaces the old file
-            try:
-                os.replace(tmp, path)
-                return path
-            except OSError:
-                if not os.path.exists(path):
-                    raise
-                time.sleep(wait)
+        try:
+            _when_free(lambda: os.replace(tmp, path))
+            return path
+        except OSError:
+            if not os.path.exists(path):
+                raise
         mine = tmp   # still in use: this run reads its own download, never the old file it was told to renew
         atexit.register(_remove_quietly, mine)
         return mine
@@ -1570,10 +1578,10 @@ def check_zip_sizes(z):
 
 class GtfsZip:
     def __init__(self, path):
-        self.z = zipfile.ZipFile(path)
+        self.z = _when_free(lambda: zipfile.ZipFile(path))
         check_zip_sizes(self.z)
         self.names = {}
-        st = os.stat(path)
+        st = os.fstat(self.z.fp.fileno())   # of the file opened: another run may have replaced the one at path
         self.key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
         for n in self.z.namelist():
             if not n.endswith("/"):

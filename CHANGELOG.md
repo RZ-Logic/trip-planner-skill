@@ -4,7 +4,12 @@ Releases of the trip-planner skill. Before shipping, each release was reviewed b
 agents (separate sessions with no part in the build) or an outside GPT review; agent findings were
 re-checked by a verifier before anything was fixed. Counts are given where they were recorded.
 
-## Unreleased
+## 1.1.0 (2027-01-02)
+
+**In short:** evening trips to a suburb get a plan again: transit as far as it still runs, then a ride. Rides to and
+from the airports include the airport's fee, and a ride whose fastest route takes the 407 names the toll. MiWay and
+Milton Transit fares and the 407's rates are those of 2027. Electric cars plan with the battery their official range
+implies, and every Tesla with Superchargers. No option was added or removed. Tests: 1298 at 1.0.0, 1729 now.
 
 **Review:** an outside review (Codex) raised 21 claims about 17 of the 1.0.0 fixes; checkers ran each one
 as a concrete input. Nine held for the shipped code. Three are bugs and are fixed here, test first. One was
@@ -12,7 +17,7 @@ already fixed in 1.0.0 (a free leg on a credited-back fare gives no transfer win
 design and are unchanged: ride times use no 407 rows, a review's event word still beats "flat", a charger
 row shows its best kW with all its ports, and the no-gain charging stop is screened on the two stops it
 compares, not the whole trip. One rule was changed on the owner's ruling: a named day beside an event word
-in a parking review no longer takes the label (see "Parking reviews" below). Tests: 1298 at 1.0.0, 1306 now.
+in a parking review no longer takes the label (see "Parking reviews" below). Tests: 1306 after these.
 
 Two more reads of the same fixes (Codex and Muse) added 23 claims that held for the fix commits; they come
 down to 17 separate problems, each run again on this code. One is a bug and is fixed here, test first (see
@@ -21,7 +26,7 @@ down to 17 separate problems, each run again on this code. One is a bug and is f
 documented design and are unchanged: the four listed above, plus an unknown fare counted as the dearest
 exact fare in the run, a ride timed with the traffic of its start, "AWD" keeping every version named AWD,
 and free hours written after the price ("$3/hr, 2 hours free") read only when the text says "first". Tests:
-1309 now.
+1309 after this one.
 
 - **Walking transfers at the edge of the radius.** Two stops in the last half metre under the footpath
   radius (399.55 m to 400 m at the default 400 m) could fall two grid cells apart and get no walking
@@ -41,8 +46,8 @@ and free hours written after the price ("$3/hr, 2 hours free") read only when th
   "free" and its days hid the free days, and they were read as the paid days. They now price Monday to
   Friday and are free on the weekend, as "$2/hr, free on weekends" already was.
 
-Added 2027-01-01, from a check of where ride-hail apps charge more for a pickup (tests: 1373 now, on Python 3.8
-and 3.14):
+Added 2027-01-01, from a check of where ride-hail apps charge more for a pickup (tests: 1373, on Python 3.8 and
+3.14):
 
 - **Airport fees.** Rides that start or end at Pearson, Ottawa, Hamilton or London airport now include Uber's
   pickup or drop-off fee (Pearson $5.67 and $5.03 plus HST, from Uber's terms of 2026-11-20), and a `PICKUP` or
@@ -68,8 +73,8 @@ and 3.14):
 - **Short ride to the first stop.** Its price now uses both end points, so the out-of-region surcharge and airport
   fees count there too. None is offered between two points of the same airport.
 
-Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1729 now, on Python 3.8
-and 3.14):
+Fixed 2027-01-01, from a check of every part of the planner with January 2027 trips (tests: 1729, on Python 3.8 and
+3.14):
 
 ### Rides, evenings and the last leg
 

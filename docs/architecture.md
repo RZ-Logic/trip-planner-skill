@@ -42,8 +42,8 @@ Adapted from the *"Where is the AI?"* table in [FinAgent OS](https://github.com/
 │       ▼                                                                    │
 │     Agent: checks the flagged lots, then one recommendation:               │
 │       "Take the toll-free 401/427/Gardiner route, leave by 07:03. Or drive │
-│        4.4 km to Milton GO, free parking, the 07:45 train: about $21.74    │
-│        there and back against $31.87 driving and parking."                 │
+│        4.4 km to Milton GO, free parking, the 07:45 train: about $21.56    │
+│        there and back against $29.64 driving and parking."                 │
 │                                                                            │
 └────────────────────────────────────────────────────────────────────────────┘
 ```

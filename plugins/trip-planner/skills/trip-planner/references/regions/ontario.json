@@ -2592,6 +2592,7 @@
       "id": "grey-transit-route-5",
       "name": "Grey Transit Route 5, Owen Sound - Shallow Lake - Hepworth - Wiarton",
       "holiday_service": "as_feed",
+      "ended_note": "The bus may still run: phone 226-910-1001 before relying on it.",
       "notes": "Mon-Fri only, 3 round trips; seat must be reserved online (greytransitroute.com) or by phone 226-910-1001, paid by card when booking. The timetable here ends 2026-12-31, the last date the county has published. The bus may still run after that: phone 226-910-1001 (Mon-Fri 09:00-16:00) and get a yes for your date before relying on it. Holidays: no service 2026-10-12 and 2026-12-25 (published); 2026-12-28 (Boxing Day observed) also coded as no service, which is an assumption. Galaxy Centre stop starts 2026-10-14; before that the same trips skip it. Southbound trips do not stop at Wiarton Foodland.",
       "source": ["https://www.grey.ca/resident-services/grey-transit-route", "https://www.grey.ca/news/transit-service-between-owen-sound-and-wiarton-returning-september-1"],
       "verified": "2026-10-10",

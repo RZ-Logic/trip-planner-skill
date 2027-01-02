@@ -1952,7 +1952,7 @@ def hub_args(o, d, when, arrive_by, cost_per_km, stay_h, traffic_factor=None, sa
     as the drive plan (the planning allowance, the same minutes spare)."""
     argv = ["--origin", ll(o), "--dest", ll(d), "--arrive-by" if arrive_by else "--depart",
             when.strftime("%Y-%m-%d %H:%M"), "--access", "car", "--car-cost-per-km", "%.3f" % cost_per_km,
-            "--stay-hours", "%g" % stay_h]
+            "--stay-hours", "%g" % stay_h, "--final-ride", "off"]   # only plans that reach the door by transit are used
     if traffic_factor:
         argv += ["--traffic-factor", "%.2f" % traffic_factor]
     if safety_min is not None:
@@ -2650,8 +2650,9 @@ def _plan(args):
                 if soc0 >= need and soc0 < need_b - 1e-9:   # the outbound note said no charging is needed
                     ch["notes"] = [n for n in ch.get("notes") or [] if not n.startswith("Return trip")]
                     ch["notes"].append("Return trip: you arrive with %.0f%% but at its forecast %d C the drive back "
-                                       "needs about %.0f%%: charge at the destination, or stop on the way back as "
-                                       "planned above" % (soc0 * 100, round(t_back), need_b * 100))
+                                       "needs about %.0f%%: %sstop on the way back as planned above" % (
+                                           soc0 * 100, round(t_back), need_b * 100,
+                                           "charge at the destination, or " if ch.get("dest_chargers") else ""))
                     if need_b <= m_ev["max_soc"] + 1e-9:
                         ch["return_soc_needed"] = round(need_b, 3)
                     else:
@@ -3715,7 +3716,7 @@ def render(res):
                                             "find a charger near the destination first"))
             elif stops:
                 L.append("     drive back from %s: %d stop%s%s, %s extra, public charging ~%s (in the round trip "
-                         "total): %s" % (
+                         "energy and tolls): %s" % (
                              back_from, len(stops), "" if len(stops) == 1 else "s",
                              " (estimate)" if rp.get("estimated") else "", dc.fmt_dur(rp.get("extra_s") or 0),
                              dc.money(rp.get("public_cost") or 0),
@@ -3840,7 +3841,8 @@ def build_parser():
     ap.add_argument("--soc", type=_num_arg(0, 100), help="battery percent at departure, 0 to 100 (default 90)")
     ap.add_argument("--max-dc-kw", type=pos)
     ap.add_argument("--kwh-per-100km", type=pos)
-    ap.add_argument("--nacs-adapter", action="store_true", help="the EV can use Tesla Superchargers with an adapter")
+    ap.add_argument("--nacs-adapter", action="store_true", help="you carry the adapter for the other fast-charging plug: "
+                    "NACS (Tesla) for a CCS car, CCS for a car with a NACS port")
     ap.add_argument("--transponder", action="store_true", help="you have a 407 ETR transponder")
     ap.add_argument("--407-this-month", dest="etr_this_month", action="store_true",
                     help="you already drive the 407 this month without a transponder, so the monthly account fee "

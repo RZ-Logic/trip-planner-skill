@@ -258,7 +258,16 @@ class OwenSoundBuses(unittest.TestCase):
         region = ontario_with("grey-transit-route-5")
         trip = ["--origin", "44.56867,-80.94154", "--dest", "44.74215,-81.14153"]
         self.assertTrue(rides(run_plan(region, trip + ["--depart", "2026-12-30 11:00"])))
-        self.assertFalse(rides(run_plan(region, trip + ["--depart", "2027-01-06 11:00"])))
+        after = run_plan(region, trip + ["--depart", "2027-01-06 11:00"])
+        self.assertFalse(rides(after))
+        ended = [w for w in after["warnings"] if "NO service on 2027-01-06" in w]
+        self.assertEqual(len(ended), 1, after["warnings"])
+        self.assertTrue(ended[0].endswith("The bus may still run: phone 226-910-1001 before relying on it."), ended[0])
+        # a Saturday inside its dates, and a day before it starts: no service, but nothing has ended
+        for day in ("2026-12-19", "2026-08-31"):
+            res = run_plan(region, trip + ["--depart", day + " 11:00"])
+            self.assertTrue(any("NO service on " + day in w for w in res["warnings"]), day)
+            self.assertFalse(any("may still run" in w and "NO service" in w for w in res["warnings"]), day)
         said = th.ride_area(ONTARIO, 44.74215, -81.14153)["note"]   # printed for a trip that starts or ends in Wiarton
         self.assertIn("may still run: phone 226-910-1001", said)
         out = io.StringIO()

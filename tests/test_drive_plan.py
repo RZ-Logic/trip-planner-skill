@@ -570,6 +570,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ns.arrive_by, "2026-10-14 09:00")
         self.assertAlmostEqual(ns.car_cost_per_km, 0.15)
         self.assertIn("--access", argv)
+        self.assertEqual(ns.final_ride, "off")   # park and ride shows only plans that reach the door by transit
 
 
 NOW = dt.datetime(2026, 10, 10, 12, 0)

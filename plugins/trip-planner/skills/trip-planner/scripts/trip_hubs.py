@@ -1385,7 +1385,7 @@ def feed_provenance(f):
     return {"assumed_services": {sid for sid, sv in services.items() if sv.get("assumed")},
             "assumed_dates": {parse_date(x.replace("-", "")) for x in f.get("assumed_dates") or []},
             "observed_until": parse_date(until.replace("-", "")) if until else None,
-            "note": f.get("assumed_note") or "",
+            "note": f.get("assumed_note") or "", "ended": safe_text(f.get("ended_note") or ""),
             "checks": {"r%d_t%d" % (ri, ti): safe_text(t["check"]) for ri, r in enumerate(f["manual"]["routes"])
                        for ti, t in enumerate(r["trips"]) if t.get("check")}}
 
@@ -2438,7 +2438,8 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             "Its trips are missing from this answer." if not added
             else "Only its trips from the night before, running after midnight, are used." if night == added
             else "Only its trips from the next day, after midnight, are used." if night == 0
-            else "Only its trips from the night before and the next day that fall in this window are used."))
+            else "Only its trips from the night before and the next day that fall in this window are used.")
+            + (" " + provenance["ended"] if provenance and provenance["ended"] and span[1] and own > span[1] else ""))
     if only is None and not act[own] and not added:
         net.idle_stops[label] = net.feed_stops[label]
     if wrapped_n and only is None:
@@ -4064,8 +4065,8 @@ def plan(args):
     # ---- load
     net = Network()
     net.warnings = warnings
-    loaded, skipped_far, capped, failed = [], [], [], []
     net.away = other_side(regions, region, ((o_lat, o_lon), (d_lat, d_lon)), (o_cc, d_cc))
+    loaded, skipped_far, capped, failed = [], [], [], []
     licences = []   # (label, catalog licence URL) of each discovered feed that loaded, for the SOURCES line
     failed_urls = {}   # label -> urls of a feed that failed, to tell blocked feed hosts from broken feeds
 
@@ -4197,9 +4198,9 @@ def plan(args):
             "\nWARNING " + safe_text(w) for w in warnings))
 
     used = sorted({c[2] for c in net.conns} | {c[3] for c in net.conns})
-    egress, dest_m = {}, args.dest_walk_m
     over = [s for s in used if net.stop_away[s]]   # a ride or a walk to a stop across the border is no local one
     used = [s for s in used if not net.stop_away[s]]
+    egress, dest_m = {}, args.dest_walk_m
     for attempt in range(2):
         for s in used:
             d = haversine_m(d_lat, d_lon, net.stop_lat[s], net.stop_lon[s])
@@ -4493,7 +4494,6 @@ def plan(args):
             log("finish with a ride: %d drop points within %.0f km of the destination"
                 % (len(pick), final_m / 1000.0))
 
-    # ---- candidate hubs: every served stop within ride radius, clustered
     left = {}   # stops across the border that a ride from either end could reach on this side: name them
     for s in over:
         for lat, lon, reach, end in ((o_lat, o_lon, radius_m, "origin"),
@@ -4507,6 +4507,7 @@ def plan(args):
         warnings.append("stops across the border were left out: %s%s. A ride or a walk there would cross it, which "
                         "this plan cannot price or time." % (", ".join(names[:3]), ", ..." if names[3:] else ""))
 
+    # ---- candidate hubs: every served stop within ride radius, clustered
     cand = []
     stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
                 for st in (s0, s1)}
@@ -6218,8 +6219,8 @@ def build_parser():
     ap.add_argument("--max-hours", type=_num_arg(0, MAX_ARG_H, lo_open=True), help="search window length (default 4 h; "
                     "longer trips get a window sized to the drive, up to %g h; at most %g)" % (MAX_WINDOW_H, MAX_ARG_H))
     ap.add_argument("--final-ride", choices=["auto", "on", "off"], default="auto", help="also plan transit to a stop "
-                    "short of the destination plus a ride for the rest (auto: trips of %d km or more, or when no "
-                    "stop is near the destination)" % (FINAL_RIDE_MIN_M / 1000))
+                    "short of the destination plus a ride for the rest (auto: trips of %d km or more, or when transit "
+                    "does not reach the door in the window, or only with a long walk)" % (FINAL_RIDE_MIN_M / 1000))
     ap.add_argument("--routing", choices=["auto", "osrm", "estimate"], default="auto")
     ap.add_argument("--osrm-url", default=osrm_bases()[0], help="OSRM server for ride times (default: the first of "
                     "TRIP_PLANNER_OSRM_URL, else the non-commercial demo server router.project-osrm.org)")
@@ -6227,9 +6228,9 @@ def build_parser():
                     "times (default by time of day and area: typical traffic for a ride, the planning allowance for "
                     "--access car)")
     ap.add_argument("--min-saving", type=_num_arg(),
-                    help="hide hubs whose ride + fare (car mode: the drive) saves less than this "
-                    "vs going all the way (default 20%% of the full ride; 0 for --access car; in ride mode "
-                    "at 0 or below, a dearer hub shows only if faster)")
+                    help="hide hubs, and plans that finish with a ride, whose rides + fare (car mode: the drive) "
+                    "save less than this vs going all the way (default 20%% of the full ride; 0 for --access car; in "
+                    "ride mode at 0 or below, a dearer hub shows only if faster)")
     ap.add_argument("--crosscheck", action="store_true", help="also ask the Transitous router (transit only "
                     "from the origin, and from each of the top hubs) as a second opinion")
     ap.add_argument("--top", type=_num_arg(0, cast=int), default=8, help="how many options to print in total")

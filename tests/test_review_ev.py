@@ -45,8 +45,9 @@ def st_at(poly, f, sid, kw=150.0, ports=4):
             "l2_num": 0, "status": "E", "source": "NLR"}
 
 
-def real_ev(fracs_for_km):
-    """An ev_charging module whose plan_charging is the real one, with stations at fracs_for_km(route_km)."""
+def real_ev(fracs_for_km, near=()):
+    """An ev_charging module whose plan_charging is the real one, with stations at fracs_for_km(route_km) and the
+    stations of near listed around the destination."""
     m = types.ModuleType("ev_charging")
     m.car_profile = ev.car_profile
     m.temp_factor = ev.temp_factor
@@ -55,7 +56,7 @@ def real_ev(fracs_for_km):
         o = dict(opts or {})
         o["stations"] = [st_at(poly, f, "S%d" % round(f * 100)) for f in fracs_for_km(km)]
         o["stations_source"] = "NLR test"
-        with mock.patch.object(ev, "stations_near", return_value=[]):
+        with mock.patch.object(ev, "stations_near", return_value=list(near)):
             return ev.plan_charging(poly, km, dep, car, soc, t, w, o)
     m.plan_charging = pc
     return m
@@ -535,7 +536,7 @@ class ReturnNeedTemperatureTest(unittest.TestCase):
     back at 3 C, not at -7 C with the 20% reserve below 0 C)."""
     O, D = InfeasibleRouteTest.O, InfeasibleRouteTest.D
 
-    def plan(self, t_back, fracs=(0.5,)):
+    def plan(self, t_back, fracs=(0.5,), near=(), km=128.0, soc=90):
         temps = []
 
         def weather_points(points, tzname, warnings, today=None):
@@ -544,13 +545,14 @@ class ReturnNeedTemperatureTest(unittest.TestCase):
                     "forecast": True, "days_out": 0}
 
         def get_routes(o_, d_, depart, opts, warnings, arrive_at=None):
-            return [tdp.fake_retime(tdp.make_route("fastest", self.O, self.D, 128.0, 4200), depart, opts)]
-        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: list(fracs))}),                 mock.patch.object(dp, "weather_points", weather_points):
+            return [tdp.fake_retime(tdp.make_route("fastest", self.O, self.D, km, 4200), depart, opts)]
+        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: list(fracs), near)}), \
+                mock.patch.object(dp, "weather_points", weather_points):
             sys.modules["drive_route"].get_routes = get_routes
             res = dp.plan(tdp.args_for(
                 "--origin", "%f,%f" % self.O, "--dest", "%f,%f" % self.D, "--weather", "auto", "--incidents", "off",
                 "--depart", "2026-10-16 08:00", "--park-and-ride", "off", "--round-trip", "--stay-hours", "3",
-                "--transponder", "--vehicle", "ev", "--ev-model", "ioniq5", "--soc", "90"))
+                "--transponder", "--vehicle", "ev", "--ev-model", "ioniq5", "--soc", str(soc)))
             text = dp.render(res)
         self.assertGreaterEqual(len(temps), 2, temps)
         return res, text
@@ -562,8 +564,15 @@ class ReturnNeedTemperatureTest(unittest.TestCase):
         self.assertGreaterEqual(cr["arrive_soc"], 0.20 - 0.005)
         self.assertGreater(ch["return_soc_needed"], ch["arrive_soc"])
         self.assertFalse(any("no charging is needed for the return" in n for n in ch["notes"]), ch["notes"])
-        self.assertTrue(any(n.startswith("Return trip") and "-7 C" in n for n in ch["notes"]), ch["notes"])
+        note = [n for n in ch["notes"] if n.startswith("Return trip") and "-7 C" in n]
+        self.assertEqual(len(note), 1, ch["notes"])
         self.assertIn("leave the destination with %d%%" % round(ch["return_soc_needed"] * 100), text)
+        self.assertEqual(ch["dest_chargers"], [])   # no charger is listed there, so nobody is sent to one
+        self.assertIn("%: stop on the way back as planned above", note[0])
+        library = ev.norm_nlr(tev.l2rec(9, "Library", *self.D))
+        ch = self.plan(-7.0, near=[library], km=20.0, soc=26)[0]["charging"]   # low on arrival: the list is read
+        self.assertEqual([c["name"] for c in ch["dest_chargers"]], ["Library"])
+        self.assertTrue(any("%: charge at the destination, or stop on the way back" in n for n in ch["notes"]), ch["notes"])
 
     def test_same_temperature_needs_no_charging(self):
         res, text = self.plan(3.0)

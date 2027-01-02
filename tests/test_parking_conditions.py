@@ -255,6 +255,66 @@ class RateTexts(unittest.TestCase):
         self.assertEqual(price("$2/hr except holidays", WED, 2, ("2027-01-06",)), (0.0, True))
         self.assertEqual(price("$2/hr except holidays", WED, 2), (4.0, True))
 
+    def test_except_days_with_a_price_of_their_own(self):
+        """A price right after the days left out is the price of those days, not free parking."""
+        self.check([
+            ("$3 per hour, $12 max, except Sundays $5 flat", WED, 2, 6.0),
+            ("$3 per hour, $12 max, except Sundays $5 flat", WED, 9, 12.0),
+            ("$3 per hour, $12 max, except Sundays $5 flat", SUN, 2, 5.0),
+            ("$3/hr except Sundays $5 flat, $12 max", WED, 9, 12.0),
+            ("$3/hr except Sundays $5 flat, $12 max", SUN, 2, 5.0),
+            ("Daily $12 except weekends $5", WED, 2, 12.0), ("Daily $12 except weekends $5", SAT, 2, 5.0),
+            ("$12 per day except Sundays: $5", WED, 2, 12.0), ("$12 per day except Sundays: $5", SUN, 2, 5.0),
+            ("$2/hr except weekends ($5 flat)", WED, 2, 4.0), ("$2/hr except weekends ($5 flat)", SAT, 2, 5.0),
+            ("$2/hr 8am-6pm except Saturdays $1/hr", WED, 2, 4.0),
+            ("$2/hr 8am-6pm except Saturdays $1/hr", SAT, 2, 2.0),
+            ("$2/hr Mon-Fri except Fridays $3/hr", WED, 2, 4.0),
+            ("$2/hr Mon-Fri except Fridays $3/hr", WED.replace(day=8), 2, 6.0),
+            ("$2/hr, $12 daily except weekends $5", WED, 9, 12.0), ("$2/hr, $12 daily except weekends $5", SAT, 9, 5.0),
+            # not read in full: unknown, never free
+            ("$2/hr except Sundays and holidays $5", WED, 2, None),
+            ("$2/hr except Sundays and holidays $5", SUN, 2, 5.0),
+            # the only price there is belongs to the other days
+            ("Mon-Fri 8am-6pm except holidays $2/hr", WED, 2, 4.0),
+            ("Mon-Sat except Wednesdays $2/hr", SAT, 2, 4.0), ("Mon-Sat except Wednesdays $2/hr", WED, 2, 0.0),
+            # the price after the comma is not the price of those days
+            ("$2/hr except Sundays, $10 max", WED, 9, 10.0), ("$2/hr except Sundays, $10 max", SUN, 2, 0.0)])
+        rule, _notes = pk.parse_rate_text("Mon-Fri 8am-6pm except holidays $2/hr")
+        self.assertEqual(pk.price_rule(rule, WED, 120, [WED.date().isoformat()])[0], 0.0)
+
+    def test_a_price_for_the_days_after_a_window(self):
+        """ "Mon-Fri $2/hr 8am-6pm; Sat $1/hr": the last price is Saturday's, and Saturday is not free."""
+        self.check([(text, at, 2, want) for text, sat, sun in (
+            ("Mon-Fri $2/hr 8am-6pm; Sat $1/hr", 2.0, 0.0), ("$2/hr Mon-Fri 8am-6pm, Sat $1/hr", 2.0, 0.0),
+            ("Weekdays $2/hr 8am-6pm; Weekends $1/hr", 2.0, 2.0), ("Mon-Fri $2/hr 8am-6pm; weekends $5", 5.0, 5.0))
+            for at, want in ((WED, 4.0), (SAT, sat), (SUN, sun))])
+        # days that belong to the window before them
+        self.check([("9am-6pm, Mon-Sat $2/hr", WED, 2, 4.0), ("9am-6pm, Mon-Sat $2/hr", SUN, 2, 0.0),
+                    ("$2/hr 9am-6pm Mon-Sat, $10 max", WED, 9, 10.0)])
+
+    def test_a_permit_with_a_price_is_for_sale(self):
+        evening = WED.replace(hour=19)
+        self.check([
+            ("Evening permit parking 5pm-7am $6", evening, 2, 6.0), ("$6 permit parking 5pm-7am", evening, 2, 6.0),
+            ("Daily vehicle permit required 8am-10pm, $21", WED, 4, 21.0),
+            ("Visitor permit required 8am-5pm, $8 per day", WED, 4, 8.0),
+            ("Permit parking Mon-Fri 8am-5pm $7", WED, 2, 7.0),
+            ("Permit parking 7am-5pm $12, evenings $5", WED, 2, 12.0),
+            ("Permit parking 7am-5pm $12, evenings $5", evening, 2, 5.0),
+            # no price, a price for other hours, or permits other people hold
+            ("$2/hr, permit parking 8am-5pm", WED, 2, "closed"), ("$2/hr, permit parking 8am-5pm", evening, 2, 4.0),
+            ("Permit required 8am-5pm, $2/hr after 5pm", WED, 2, "closed"),
+            ("Permit required 8am-5pm, $10 after 5pm", WED, 2, "closed"),
+            ("Permit required 8am-6pm, $2/hr", WED, 2, "closed"),
+            ("Permit holders only 8am-5pm $6", WED, 2, "closed"), ("Permit parking only 8am-5pm, $6", WED, 2, "closed")])
+
+    def test_an_evening_price_after_a_day_price(self):
+        """"7am-5pm $12, evenings $5": the day keeps its price."""
+        evening = WED.replace(hour=19)
+        self.check([(text, at, 2, want) for text in ("7am-5pm $12, evenings $5", "$12 7am-5pm; evening $5",
+                                                     "7am-5pm $12, $5 evenings")
+                    for at, want in ((WED, 12.0), (evening, 5.0))])
+
     def test_texts_near_a_closing_time_that_must_not_change(self):
         self.check([("$2/hr, no overnight parking", WED, 4, 8.0),
                     ("$2/hr, no overnight parking", WED.replace(hour=22), 8, "closed"),
@@ -316,13 +376,21 @@ class RateTexts(unittest.TestCase):
             ("First 2 hours $5, then $2/hr, Mon-Fri 8am-6pm", WED.replace(hour=19), 4, 0.0),
             ("First hour $5, max $20", WED, 1, 5.0), ("First hour $5, max $20", WED, 4, 20.0),
             ("First 2 hours $3.30", WED, 2, 3.3), ("First 2 hours $3.30", WED, 4, None),
+            # a price for half a day or more covers the first block too
+            ("First hour $5, $25 per 24 hours", WED, 1, 5.0), ("First hour $5, $25 per 24 hours", WED, 2, 25.0),
+            ("First hour $5, $25 per 24 hours", WED, 30, 50.0), ("First 2 hours $6, $20/24h", WED, 2, 6.0),
+            ("First 2 hours $6, $20/24h", WED, 10, 20.0), ("First hour $5, $10 per 12 hours", WED, 3, 10.0),
+            ("First hour $5, $10 per 12 hours", WED, 14, 20.0), ("First 2 hours $6, $3/hr, $20/24h", WED, 4, 12.0),
+            ("First 2 hours $6, $3/hr, $20/24h", WED, 10, 20.0),
             # other first hours keep their meaning
             ("$5 first hour, $2 each additional hour", WED, 3, 9.0), ("$5 1st hour, $3/hr after", WED, 2, 8.0),
             ("First hour FREE. $1 per 1/2 hour. $9 Daily.", WED, 2, 2.0),
             ("First 15 min free, 5.50 CAD/30 min, 2.25 CAD/30 min subsequent, 12.25 CAD/day max", WED, 1, 11.0),
             ("2 hours free, then $3/hr", WED, 3, 3.0)])
         rule, _n = pk.parse_rate_text(tag)
-        self.assertIn("$3.30 first 2 h, then", pk.describe_rule(rule))
+        self.assertIn("$3.30 first 2 h, then $", pk.describe_rule(rule))
+        rule, _notes = pk.parse_rate_text("First hour $5, $25 per 24 hours")
+        self.assertEqual(pk.describe_rule(rule), "$5.00 first 1 h, $25.00 per 24 h")
 
 
 def near(lat, lon, arrive, hours):

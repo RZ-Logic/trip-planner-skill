@@ -239,7 +239,11 @@ ADDITIONAL_RE = re.compile(r"\b(?:(?:each|every|per)\s+)?(?:additional|addt?'?l|
 CLOSED_BEFORE_RE = re.compile(r"(?:\bclosed|\bno\s+(?:public\s+|visitor\s+)?parking|\breserved\b[^,;.|$\d]{0,40}"
                               r"|\bpermits?(?:\s+(?:holders?|parking|required|only))+)[\s:(\-]*(?:on\s+)?$", re.I)
 CLOSED_AFTER_RE = re.compile(r"^\s*[:\-(]?\s*(?:closed|off|no\s+parking)\b(?!\s+fee)", re.I)
+# permit words that leave nothing for anybody else, whatever the price: "permit holders only", "reserved for permits"
+HELD_RE = re.compile(r"closed|parking\s+only|no\s|reserved|holders?|permits?\s+only", re.I)
 EXCEPT_RE = re.compile(r"\b(?:except|excluding|excl\.?)\s*(?:for\s+|on\s+)?$", re.I)
+EXCEPT_START_RE = re.compile(r"[\s,;(]*\b(?:except|excluding|excl\.?)\s*(?:for\s+|on\s+)?(?=[a-z])", re.I)
+DAY_NAMES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 EVENING_RE = re.compile(r"\b(eve|evening|night|overnight)\b", re.I)
 CLAUSE_SEP = re.compile(r"[,;|]|//")    # what ends a clause of rate text ("$2/hr Mon-Fri 8am-6pm; $1/hr Sat ...")
 # what may stand between "free" and its days: "free Sat-Sun", "free on weekends", "free evenings and weekends",
@@ -442,6 +446,43 @@ def _tokens(text):
     return _closed_tokens(text, out)
 
 
+def _except_price(text):
+    """A second price, right after the days left out, is the price of those days: "$3/hr, $12 max, except Sundays $5
+    flat" is read as "Mon,Tue,Wed,Thu,Fri,Sat $3/hr, $12 max; Sundays $5 flat". Any other text comes back as it is."""
+    m = EXCEPT_START_RE.search(text)
+    d = DAYS_RE.match(text, m.end()) if m else None
+    at = re.compile(r"[\s:(\-]*").match(text, d.end()).end() if d else None
+    days, hol = _days_of(d) if d else (None, False)
+    if not days or hol or not MONEY_RE.match(text, at) or not MONEY_RE.search(text[:m.start()]):
+        return text
+    end = CLAUSE_SEP.search(text, at)
+    end = end.start() if end else len(text)
+    base = text[:m.start()] + text[end:]
+    own = [t for t in _tokens(base) if t[0] == "days"] or [(None, 0, 0, (set(range(7)), False))]   # "Mon-Fri $2/hr"
+    _k, a, b, (held, held_hol) = own[0]
+    if len(own) > 1 or held_hol or not days < held:
+        return text
+    return "%s%s %s; %s %s" % (base[:a], ",".join(n for i, n in enumerate(DAY_NAMES) if i in held - days),
+                               base[b:].strip(), d.group(), text[at:end].rstrip(" )"))
+
+
+def _permit_for_sale(text, toks, i):
+    """Whether the permit of "permit parking 5pm-7am $6" (toks[i]: its hours or days) has a price, per day or per
+    visit, in the same breath: then anybody can buy one. "Permit required 8am-5pm, $10 after 5pm" has none."""
+    def price(t):
+        return t[0] == "money" and not str(t[3].get("unit") or "").lower().startswith(("h", "min"))
+
+    prev = toks[i - 1] if i else None
+    if prev and price(prev) and not CLAUSE_SEP.search(text[prev[2]:toks[i][1]]):
+        return True
+    j = i + 1
+    while j < len(toks) and toks[j][0] in ("days", "hours"):
+        j += 1
+    after = toks[j + 1] if j + 1 < len(toks) else None
+    return bool(j < len(toks) and price(toks[j]) and re.match(r"^[\s:,(\-]*$", text[toks[j - 1][2]:toks[j][1]])
+                and not (after and after[0] in ("days", "hours") and not CLAUSE_SEP.search(text[toks[j][2]:after[1]])))
+
+
 def _closed_tokens(text, toks):
     """The tokens with closed times taken out of the paid windows: "closed 2am-6am", "no parking Mon-Fri 7am-9am" and
     "Sa,Su closed" become ("closed", start, end, (days or None, hours or None, holidays)), "except Sundays" becomes
@@ -452,6 +493,8 @@ def _closed_tokens(text, toks):
         nxt = toks[i + 1] if i + 1 < len(toks) else None
         if kind in ("days", "hours"):
             before = CLOSED_BEFORE_RE.search(text[prev:a])
+            if before and not HELD_RE.search(before.group()) and _permit_for_sale(text, toks, i):
+                before = None
             # "2am-6am closed", but in "8am-6pm closed Sundays" the word belongs to the days after it
             after = CLOSED_AFTER_RE.match(text[b:nxt[1] if nxt else len(text)])
             if before or (after and not (nxt and nxt[0] in ("days", "hours")
@@ -475,6 +518,8 @@ def _closed_tokens(text, toks):
                 out += [("closed", a, prev, (days, s, hol)) for s in spans]
                 continue
             if kind == "days" and EXCEPT_RE.search(text[prev:a]) and not (nxt and nxt[0] == "hours") \
+                    and not (nxt and nxt[0] == "money" and any(t[0] == "money" for t in toks[:i])
+                             and re.match(r"^[\s:(\-]*$", text[b:nxt[1]])) \
                     and not re.search(r"\bfree\b|\bclosed\b", text[prev:a], re.I) \
                     and not (out and out[-1][0] in ("free", "closed")):
                 out.append(("except", a, b, val))
@@ -503,7 +548,17 @@ def _qualifiers(text, toks):
         if nxt and nxt[0] == "free_first" and prev and prev[0] == "money" and CLAUSE_SEP.search(text[prev[2]:t[1]]) \
                 and re.match(r"^[\s:]*$", text[t[2]:nxt[1]]):
             return False     # "$2/hr, Sundays first hour free"
-        return not ((nxt and nxt[0] in ("hours", "free")) or (prev and prev[0] == "hours"))
+        return not ((nxt and nxt[0] in ("hours", "free")) or (prev and prev[0] == "hours" and not new_clause(i)))
+
+    def new_clause(i):
+        """"Mon-Fri $2/hr 8am-6pm; Sat $1/hr": the window before toks[i] has its price, and these days have another. In
+        "$2/hr 8am-6pm, Mon-Sat $10 max" they are the days of the window."""
+        k = i - 3 if i > 2 and toks[i - 2][0] == "days" else i - 2
+        nxt = toks[i + 1] if i + 1 < len(toks) else None
+        if k < 0 or toks[k][0] != "money" or not (nxt and nxt[0] == "money"):
+            return False
+        sep = CLAUSE_SEP.search(text[toks[i - 1][2]:toks[i][1]])
+        return bool(sep) and (sep.group() != "," or not str(nxt[3].get("unit") or "").lower().startswith(("max", "da")))
 
     def money_has_window(j):
         nxt = toks[j + 1] if j + 1 < len(toks) else None
@@ -556,7 +611,7 @@ def parse_rate_text(text):
     nothing was understood, or that the text calls every paid day free ("$2/hr, free Mon-Sun")."""
     if not text or not str(text).strip() or str(text).strip().lower() in ("n/a", "na", "none", "-"):
         return {}, []
-    text = _strip_french(str(text))
+    text = _except_price(_strip_french(str(text)))
     rule, notes, periods = {}, [], []
     fh = FIRST_HOUR_RE.search(text)
     if fh:   # "$5 first hour, $2 each additional hour": hourly $2 with the first hour at $5
@@ -773,6 +828,10 @@ def parse_rate_text(text):
                         qperiods[-1].setdefault("_max", item["max"])     # written after that day group's price
                 if "flat" in item:
                     rule["flat"] = item["flat"]
+            elif night and target.get("flat") is not None and hm(target["hours"][0]) < hm(target["hours"][1]) < 1440:
+                # "7am-5pm $12, evenings $5": the evening has its own price from the end of that window
+                periods.append(dict({k: target[k] for k in ("days", "holidays") if k in target},
+                                    hours=[target["hours"][1], "24:00"], flat=amt))
             else:
                 for k in ("hourly", "per_min", "max", "flat", "roll_min"):
                     if k in item:
@@ -1175,15 +1234,15 @@ def describe_rule(rule, year=None):
         if rule.get("first_hour") is not None and rule.get("hourly") is not None:
             bits.append("%s first hour, then %s/h" % (dc.money(rule["first_hour"]), dc.money(rule["hourly"])))
         elif rule.get("hourly") is not None:
+            per, first = rule.get("per_min") or 60, ""
             if rule.get("first_block"):
-                bits.append("%s first %s, then" % (dc.money(rule["first_block"]["cost"]),
-                                                   dur_text(rule["first_block"]["min"])))
-            per = rule.get("per_min") or 60
+                first = "%s first %s, %s" % (dc.money(rule["first_block"]["cost"]), dur_text(rule["first_block"]["min"]),
+                                             "then " if per < 720 else "")
             if per > 60 and float(per) % 60 == 0:      # a block price: one charge per started block
-                bits.append("%s per %s" % (dc.money(rule["hourly"] * per / 60.0), dur_text(per)))
+                bits.append("%s%s per %s" % (first, dc.money(rule["hourly"] * per / 60.0), dur_text(per)))
             else:
                 unit = "" if per == 60 else " (%s per %g min)" % (dc.money(rule["hourly"] * per / 60.0), round(per, 2))
-                bits.append("%s/h%s" % (dc.money(rule["hourly"]), unit))
+                bits.append("%s%s/h%s" % (first, dc.money(rule["hourly"]), unit))
         pers = rule.get("periods")
         if pers:
             for p in pers[:4]:
@@ -1471,6 +1530,11 @@ def _price_core(rule, arrive, stay_min, holidays=None):
     charge_start = arrive + dt.timedelta(minutes=rule.get("free_first_min") or 0)
     wins = _windows(rule, arrive, end, holidays)
     block, block_day = rule.get("first_block") if hourly is not None else None, None
+    if block and max(p.get("per_min") or 60 for p in [rule] + (rule.get("periods") or [])) >= 720:
+        # "First hour $5, $25 per 24 hours": the long price covers the first hour of a longer stay
+        if wins and stay_min <= block["min"]:
+            return float(block["cost"]), desc, fits and limit_ok(wins)
+        block = None
     if block:      # the first block runs from the first paid minute; the hourly price starts when it ends
         paid_from = [(max(ws, arrive), d) for p, ws, _we, d in wins if not p.get("free")]
         t0, block_day = (arrive, arrive.date()) if rule.get("fill") else min(paid_from) if paid_from else (end, None)

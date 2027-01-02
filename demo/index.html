@@ -107,12 +107,17 @@ h1 em { color: var(--ember-text); }
 .tip { position: absolute; z-index: 3; width: max-content; max-width: min(15rem, calc(100% - 8px)); padding: .32rem .5rem; background: var(--text); color: var(--bg); border-radius: 4px; font: 500 .75rem/1.3 var(--sans); pointer-events: none; }
 .tip span { display: block; font-weight: 400; opacity: .75; }
 .tip[hidden] { display: none; }
-.hint { display: none; position: absolute; left: 50%; bottom: .6rem; transform: translateX(-50%); padding: .32rem .6rem; background: var(--text); color: var(--bg); border-radius: 4px; font: 500 .75rem/1.3 var(--sans); white-space: nowrap; pointer-events: none; }
+.hint, .prompt { position: absolute; transform: translateX(-50%); padding: .32rem .6rem; background: var(--text); color: var(--bg); border-radius: 4px; font: 500 .75rem/1.3 var(--sans); white-space: nowrap; pointer-events: none; }
+.hint { display: none; left: 50%; bottom: .6rem; }
 .map:focus-visible .hint { display: block; }
+/* Under the start, where no hour has a stop. */
+.prompt { left: 36.3%; top: 54%; transform: translate(-50%, -50%); }
+.picked .prompt, .map:focus-visible .prompt { display: none; }
 .letter { position: absolute; z-index: 2; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; margin: -.6rem; border: 1.5px solid var(--surface); border-radius: 50%; background: var(--text); color: var(--bg); font: 600 .6875rem/1 var(--sans); pointer-events: none; }
 .letter.on { background: var(--ember); color: var(--on-ember); }
 .keys { grid-area: keys; display: flex; flex-wrap: wrap; gap: .25rem 1.2rem; margin-top: .6rem; font-size: .8125rem; line-height: 1.4; color: var(--mute); }
 .keys span { display: inline-flex; align-items: center; gap: .42rem; }
+.keys span[hidden] { display: none; }
 .keys i { flex: none; width: .375rem; height: .375rem; border-radius: 50%; background: var(--dot); }
 .keys .k-lit { background: var(--text); }
 .keys .k-me { width: .6875rem; height: .6875rem; background: var(--ember); }
@@ -255,6 +260,7 @@ pre { padding: .8rem .9rem; background: var(--bg); border: 1px solid var(--hair)
   .board { margin-top: 1rem; }
   .map { margin: 0 -1rem; border-width: 1px 0; border-radius: 0; }
   .map:focus-visible { outline-offset: -3px; }
+  .prompt { left: 31%; top: 55.2%; padding: .1rem .5rem; }
   .side { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
   .card { padding: .95rem 1rem; }
   .known button { min-height: 2.75rem; }
@@ -372,9 +378,10 @@ pre { padding: .8rem .9rem; background: var(--bg); border: 1px solid var(--hair)
         <span class="osm">© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></span>
         <div id="m-letters" aria-hidden="true"></div>
         <div class="tip" id="m-tip" hidden></div>
+        <span class="prompt" id="prompt" aria-hidden="true"></span>
         <span class="hint" aria-hidden="true">Arrow keys move, Enter picks</span>
       </div>
-      <p class="keys"><span><i></i>A stop you could use</span><span><i class="k-me"></i>Your pick</span><span><i class="k-lit"></i>Beats your pick</span><span><i class="letter">A</i>On the planner’s list</span></p>
+      <p class="keys"><span><i></i>A stop you could use</span><span id="key-me" hidden><i class="k-me"></i>Your pick</span><span id="key-lit" hidden><i class="k-lit"></i>Better than your pick</span><span id="key-list" hidden><i class="letter">A</i>On the planner’s list</span></p>
 
     <div class="side">
       <section class="card pick" id="pick" aria-label="Your pick"></section>
@@ -726,6 +733,8 @@ function marks() {
   $('board').classList.toggle('picked', !!mine);
   $('plot').classList.toggle('picked', !!mine);
   $('shaded').hidden = !mine;
+  // the legend names only what is on the map
+  $('key-me').hidden = !mine; $('key-lit').hidden = !lit.size; $('key-list').hidden = !shown;
   const named = shown ? run.list : [];
   const badge = (left, top) => (p) => el('span', { class: 'letter' + (p === mine ? ' on' : ''), style: `left:${left(p)}%;top:${top(p)}%` }, letter(run, p));
   $('m-letters').replaceChildren(...named.map(badge((p) => p.x / 100, (p) => p.y / 66.5)));
@@ -894,6 +903,7 @@ $('clock').append(...runs.map((r) => el('label', {}, el('input', { type: 'radio'
   el('small', {}, String(r.plans.length), el('span', { class: 'sr' }, ' stops')))));
 set('streets', paths.map((points) => `M${points.map((p) => p.join(' ')).join('L')}`).join(''));
 set('leader', `M${D.start[1]} ${D.start[2]}V3000`);
+$('prompt').textContent = `${finger.matches ? 'Tap' : 'Click'} a dot to try it`;
 for (const id of ['ends-1', 'ends-2', 'ends-3']) set(id, dot(D.start[1], D.start[2]) + dot(D.end[1], D.end[2]));
 const first = runs.find((r) => r.at === FIRST);
 $('n-source').textContent = `trip-planner ${D.version} worked out every trip here, from ${D.start[0]} to ${D.end[0]}, on ${day(D.made, { day: 'numeric', month: 'long', year: 'numeric' })} from the agencies’ published timetables. At ${clock(FIRST)} it found ${first.stops.toLocaleString('en-CA')} stops within reach of a ride. Stops close together count as one, which makes ${first.places} places, and from ${first.plans.length} of them transit still gets you there. Each trip allows ${D.allow[0]} minutes for the driver to come, at least ${D.allow[1]} to reach the stop and ${D.allow[2]} to spare. No price here includes a toll: if the driver takes Highway 407 on an Uber all the way at ${clock(FIRST)}, that adds about $${first.uber.toll} or more.`;

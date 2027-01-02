@@ -48,7 +48,7 @@ async function everythingElse(page, hour) {
   await act(page, `time ${hour.at}`);
   const before = await see(page);
   await act(page, 'show');
-  const shown = await see(page);
+  const shown = await see(page), ANY = 'A stop you could use', LISTED = 'A On the planner’s list';
   const notes = [
     ['top', before.top, hour.top],
     ['departure times', before.clock, EVENING.map((h) => `${h.time} ${h.stops.length}`)],
@@ -58,13 +58,16 @@ async function everythingElse(page, hour) {
     ['what the planner says', before.planner, hour.planner],
     ['where the numbers come from', before.source, SOURCE],
     ['dots', [before.dots.map, before.dots.chart, before.dots.litMap, before.list.length], [all, all, 0, 0]],
+    ['legend', [before.legend, shown.legend], [[ANY], [ANY, LISTED]]],
+    ['prompt', [before.prompt, shown.prompt].map((text) => text.replace('Tap', 'Click')), Array(2).fill('Click a dot to try it')],
     ['the list', shown.list, hour.list],
     ['its letters', [shown.letters.map, shown.letters.chart], [letters, letters]],
   ];
   for (const [n, [letter, name]] of hour.list.entries()) {
     await act(page, `listed ${n}`);
     const now = await see(page);
-    notes.push([`stop ${letter}`, [now.card.stop[0], now.card.verdict, now.letters.picked], [name, `Nothing beats it It is stop ${letter} on the planner’s list.`, [letter]]]);
+    notes.push([`stop ${letter}`, [now.card.stop[0], now.card.verdict, now.letters.picked, now.legend, now.prompt],
+      [name, `Nothing beats it It is stop ${letter} on the planner’s list.`, [letter], [ANY, 'Your pick', LISTED], '']]);
   }
   return notes;
 }
@@ -105,6 +108,7 @@ test('a page with one mistake in it is caught', async (t) => {
     'a second fare is left out': [everyStop, 'i >= last && agency', 'i > last + 1 && agency'],
     'the Uber is booked a minute late': [everyStop, '`by ${clock(p.book)}`', '`by ${clock(p.book + 1)}`'],
     'arriving together with transit alone counts as sooner': [everythingElse, 'p.arrives >= run.alone.arrives', 'p.arrives > run.alone.arrives'],
+    'the legend shows a better stop when there is none': [everythingElse, "$('key-lit').hidden = !lit.size;", "$('key-lit').hidden = !mine;"],
     'the same place is looked for within 100 m': [samePlaces, '<= 200 * MAP.metre', '<= 100 * MAP.metre'],
   };
   for (const [name, [check, from, to]] of Object.entries(mistakes)) {
@@ -131,11 +135,13 @@ test('mouse: pick a stop on the map, do better twice, and nothing lights up any 
     counts.push(beaten);
     assert.deepEqual([seen.card.stop[0], seen.dots.litMap, seen.dots.litChart, seen.dots.mine], [name, beaten, beaten, 1]);
     assert.equal(seen.tries, counts.length > 1 ? `Your tries: ${counts.join(' → ')}` : '');
+    assert.deepEqual(seen.legend, ['A stop you could use', 'Your pick', ...beaten ? ['Better than your pick'] : []]);
   }
   assert.deepEqual(counts, [275, 65, 0]);
   await page.getByRole('button', { name: 'Start over' }).click();
   const seen = await settled(page);
-  assert.deepEqual([seen.card.stop, seen.dots.litMap, seen.dots.mine, seen.tries], [['Pick a stop', 'Your move'], 0, 0, '']);
+  assert.deepEqual([seen.card.stop, seen.dots.litMap, seen.dots.mine, seen.tries, seen.legend, seen.prompt],
+    [['Pick a stop', 'Your move'], 0, 0, '', ['A stop you could use'], 'Click a dot to try it']);
   assert.deepEqual(page.problems, []);
 });
 
@@ -173,9 +179,11 @@ test('keyboard: from stop to stop, from hour to hour, without a mouse', async (t
 test('touch: a tap near a stop picks it', async (t) => {
   const phone = { viewport: { width: 390, height: 664 }, hasTouch: true, deviceScaleFactor: 2 };
   const page = await open(t, BROWSER === 'firefox' ? phone : { ...phone, isMobile: true });
-  const [x, y] = await spot(page, 'Oakville GO');
+  const [x, y] = await spot(page, 'Oakville GO'), finger = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  assert.equal((await see(page)).prompt, `${finger ? 'Tap' : 'Click'} a dot to try it`);
   await page.touchscreen.tap(x + 6, y + 6);
-  assert.equal((await see(page)).card.stop[0], 'Oakville GO');
+  const seen = await see(page);
+  assert.deepEqual([seen.card.stop[0], seen.prompt], ['Oakville GO', '']);
 });
 
 test('accessibility tree: names and roles', async (t) => {
@@ -220,7 +228,7 @@ test('without its data the page says so and leaves the empty parts out', async (
 });
 
 // A walk through what the page can look like. The third stop of the list is not there at 23:30.
-const PRESSES = ['', 'station 2', 'show', 'listed 2', 'table', 'time 1380', 'time 1410', 'time 1260', 'over', 'station 0'];
+const PRESSES = ['', 'station 2', 'show', 'listed 2', 'table', 'time 1380', 'time 1410', 'time 1260', 'over', 'time 1200', 'station 0'];
 test('nothing touches or runs off the screen, from 320 to 2560 px wide', async (t) => {
   const page = await open(t), found = {};
   for (const width of [320, 344, 360, 390, 430, 540, 700, 735, 737, 820, 1024, 1087, 1089, 1180, 1280, 1440, 1920, 2560]) {

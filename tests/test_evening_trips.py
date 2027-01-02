@@ -596,6 +596,68 @@ class FewerVehicles(unittest.TestCase):
 
 
 # ------------------------------------------------------------------------------------ the lines around the plans
+class TheNoteAboutTransit(unittest.TestCase):
+    """The NOTE for a trip where no first ride gains time may not talk anybody out of a plan listed below it."""
+    NEAR = {"Start": 43.3010, "Junction": 43.5000, "Door St": 43.5290}
+    COACH = ("C", [("Start", "10:10"), ("Junction", "10:40")])
+    LOCAL = ("L", [("Junction", "11:00"), ("Door St", "11:30")])
+    FAR = {"Start": 43.3010, "Junction": 43.9500, "Door St": 43.9990}
+    FAST = ("C", [("Start", "10:10"), ("Junction", "10:50")])
+    SLOW = ("L", [("Junction", "11:05"), ("Door St", "11:35")])
+
+    def text(self, stops, buses, dest, *more, when=depart("10:00")):
+        return run(feed(stops, buses), HOME, dest, *when, "--traffic-factor", "1.0", *more, text=True)
+
+    def check(self, text):
+        n = note(text)
+        self.assertIn("FINISH WITH A RIDE (transit", text)
+        self.assertIn("see FINISH WITH A RIDE", n)
+        self.assertNotIn("otherwise transit only", n)
+        self.assertNotIn("Recommend transit only", n)
+        return n
+
+    def test_when_riding_all_the_way_is_faster_too(self):
+        n = self.check(self.text(self.NEAR, [self.COACH, self.LOCAL], DOOR, "--final-ride", "on"))
+        self.assertIn("a ride at the end gains 36 min", n)
+        self.assertIn("(arrive 10:56, ", n)
+        self.assertIn("Riding all the way gains", n)
+
+    def test_when_riding_all_the_way_gains_nothing(self):
+        n = self.check(self.text(self.FAR, [self.FAST, self.SLOW], 44.0000))
+        self.assertNotIn("Riding all the way", n)
+        self.assertNotIn("no ride option gains", n)
+
+    def test_with_a_deadline_it_says_when_to_leave(self):
+        early = [("C", [("Start", "09:10"), ("Junction", "09:40")]), self.COACH, self.LOCAL,
+                 ("C", [("Start", "10:40"), ("Junction", "11:10")])]
+        n = self.check(self.text(self.NEAR, early, DOOR, "--final-ride", "on", when=arrive_by("11:35")))
+        self.assertIn("gains 30 min", n)
+        self.assertIn("(leave by 10:35, ", n)
+
+    def test_own_car(self):
+        for stops, buses, dest in ((self.NEAR, [self.COACH, self.LOCAL], DOOR),
+                                   (self.FAR, [self.FAST, self.SLOW], 44.0000)):
+            with mock.patch.object(th, "http_get", return_value=b'{"elements": []}'):
+                n = self.check(self.text(stops, buses, dest, "--final-ride", "on", "--access", "car",
+                                         "--min-saving", "-200"))
+            self.assertIn("no drive-to-transit hub beats transit only", n)
+
+    def test_guard_without_such_a_plan_the_note_is_as_before(self):
+        n = note(self.text(self.NEAR, [self.COACH, self.LOCAL], DOOR, "--final-ride", "off"))
+        self.assertIn("Riding all the way gains 56 min for ~", n)
+        self.assertTrue(n.endswith("; otherwise transit only."), n)
+        n = note(self.text(self.FAR, [self.FAST, self.SLOW], 44.0000, "--final-ride", "off"))
+        self.assertTrue(n.startswith("NOTE  no ride option gains 10+ min over transit only. Recommend transit only"), n)
+
+    def test_guard_the_short_ride_is_offered_only_when_it_is_printed(self):
+        stops = dict(self.NEAR, Start=43.3090)                                 # a 1 km walk, so the short ride shows
+        for s, shown in ((stops, True), (self.NEAR, False)):
+            for final in ("on", "off"):
+                text = self.text(s, [self.COACH, self.LOCAL], DOOR, "--final-ride", final, when=depart("09:40"))
+                self.assertEqual("or ride to that stop instead of walking" in text, shown)
+                self.assertEqual("(or the short ride to its first stop)" in note(text), shown)
+
+
 class WhyNoPlanEndsWithARide(unittest.TestCase):
     """Nothing listed: the warning says whether the price, the time gained or the timetable is the reason."""
     STOPS = {"Start": 43.3010, "Stop": 43.9200}
@@ -644,6 +706,62 @@ class WhyNoPlanEndsWithARide(unittest.TestCase):
         res = self.plan([("K", [("Away", "10:20"), ("Mid", "11:10")]), ("K", [("Away", "05:20"), ("Stop", "06:10")])],
                         stops=dict(self.STOPS, Away=43.4300, Mid=43.5000))
         self.assertIsNotNone(warned(res, "no stop within", "has arrivals in the window"))
+
+
+class ClockTimesAndTheirDay(unittest.TestCase):
+    """A plan for a deadline after midnight starts the day before: the output says which day its times count from."""
+    BUSES = [("K", [("Start", "23:10"), ("Door St", "23:55")])]
+    STOPS = {"Start": 43.3010, "Door St": 43.5290}
+
+    def both(self, when):
+        p = feed(self.STOPS, self.BUSES)
+        return run(p, HOME, DOOR, *when), run(p, HOME, DOOR, *when, text=True)
+
+    def test_a_deadline_after_midnight(self):
+        res, text = self.both(arrive_by("00:30", "2026-10-16"))
+        self.assertEqual(res["base_date"], "2026-10-15")
+        self.assertEqual(th.fmt_t(res["transit_only"]["legs"][0]["depart"]), "23:10")
+        lines = text.splitlines()
+        self.assertTrue(lines[1].startswith("WHEN "), lines[1])
+        self.assertIn("clock times are on Thu 2026-10-15", lines[2])
+
+    def test_guard_the_same_day_needs_no_line(self):
+        for when in (arrive_by("23:59"), depart("22:50"), depart("23:00")):
+            res, text = self.both(when)
+            self.assertEqual(res["base_date"], DAY)
+            self.assertNotIn("clock times are on", text)
+
+    def test_hand_entered_times_name_the_day_they_leave_on(self):
+        def hand_entered(net, *a, **k):
+            out = _LOAD_FEED(net, *a, **k)
+            net.assumed_trips.update(range(len(net.trips)))
+            return out
+        late = ("K", [("Start", "24:10"), ("Door St", "24:55")])
+        with mock.patch.object(th, "load_feed", side_effect=hand_entered):
+            res = run(feed(self.STOPS, self.BUSES + [late]), HOME, DOOR, *arrive_by("01:30", "2026-10-16"))
+        self.assertEqual(th.fmt_t(res["transit_only"]["legs"][0]["depart"]), "00:10 (+1d)")
+        self.assertIn("the times used on 2026-10-16 are assumed", warned(res, "assumed"))
+
+
+class LeaveByForAWalk(unittest.TestCase):
+    """A plan that starts on foot is left for, not booked."""
+    BUSES = [("K", [("Start", "%02d:10" % h), ("Stop", "%02d:10" % (h + 1))]) for h in (9, 10)]
+    STOPS = {"Start": 43.3010, "Stop": 43.9200}
+
+    def test_the_first_line_says_when_to_leave(self):
+        text = run(feed(self.STOPS, self.BUSES), HOME, 44.0000, *depart("10:00"), text=True)
+        self.assertIn(" 1. walk to the first stop, leave by 10:05, board 10:10, ARRIVE ", text)
+
+    def test_the_earlier_option_says_leave_too(self):
+        text = run(feed(self.STOPS, self.BUSES), HOME, 44.0000, *arrive_by("12:30"), text=True)
+        self.assertIn(" 1. walk to the first stop, leave by 10:05, board 10:10, ARRIVE ", text)
+        self.assertIn("    safer earlier option: leave by 09:05, ", text)
+        self.assertNotIn("book by 09:05", text)
+
+    def test_guard_a_ride_is_still_booked(self):
+        text = run(feed(dict(self.STOPS, Start=43.3600), self.BUSES), HOME, 44.0000, *arrive_by("12:30"), text=True)
+        self.assertRegex(text, r" 1\. ride .* to Start ~.*, book by \d\d:\d\d, board 10:10")
+        self.assertIn("    safer earlier option: book by ", text)
 
 
 if __name__ == "__main__":

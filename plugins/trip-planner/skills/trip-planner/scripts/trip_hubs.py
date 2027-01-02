@@ -4922,9 +4922,10 @@ def plan(args):
     elif any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for pts in net.idle_stops.values() for a, b in pts):
         idle = [lbl for lbl, pts in net.idle_stops.items()
                 if any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for a, b in pts)]
-        warnings.append("the stops near the origin have no service on %s (%s), so the transit-only baseline is "
-                        "missing; the ride options below start from hubs that do run." % (own.isoformat(),
-                                                                                          ", ".join(idle)))
+        when = "on %s" % day.isoformat() if t_end < 86400 else "between %s and %s" % tuple(
+            (day0 + dt.timedelta(seconds=x)).strftime("%a %Y-%m-%d %H:%M") for x in (t0, t_end))
+        warnings.append("the stops near the origin have no service %s (%s), so the transit-only baseline is "
+                        "missing; the ride options below start from hubs that do run." % (when, ", ".join(idle)))
     elif any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for pts in net.feed_stops.values() for a, b in pts):
         n_near = sum(1 for pts in net.feed_stops.values() for a, b in pts
                      if haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m)
@@ -5417,17 +5418,18 @@ def plan(args):
     # hand-entered times the region file marks as projected: one WARNING per feed used by a shown option, and
     # one per doubtful trip ("check" note) on a shown leg
     shown = pareto + runners + finish + ([transit_only] if transit_only else [])
-    assumed_feeds, checks = [], []
+    assumed_feeds, checks = {}, []
     for o in shown:
         for lg in o.get("legs") or []:
-            if lg.get("assumed") and lg["feed"] not in assumed_feeds:
-                assumed_feeds.append(lg["feed"])
+            if lg.get("assumed"):   # the date it leaves on: an arrive-by plan can start the day before its deadline
+                assumed_feeds.setdefault(lg["feed"], set()).add(
+                    (day0 + dt.timedelta(seconds=lg["depart"])).date().isoformat())
             if lg.get("check") and (lg["feed"], lg["check"]) not in checks:
                 checks.append((lg["feed"], lg["check"]))
-    for label in assumed_feeds:
+    for label, dates in assumed_feeds.items():
         note = net.assumed_notes.get(label)
         warnings.append("%s: the times used on %s are assumed%s, not from a published timetable. Confirm them on "
-                        "the operator's site before relying on them." % (label, own.isoformat(),
+                        "the operator's site before relying on them." % (label, " and ".join(sorted(dates)),
                                                                          " (%s)" % note if note else ""))
     for label, check in checks:
         warnings.append("%s: %s before relying on this leg." % (label, check))
@@ -5436,6 +5438,7 @@ def plan(args):
         "mode": "arrive_by" if arrive_by else "depart",
         "depart": ("arrive by " + deadline.strftime("%a %Y-%m-%d %H:%M")) if arrive_by
         else depart.strftime("%a %Y-%m-%d %H:%M"),
+        "base_date": day.isoformat(),   # the day the clock times count from
         "deadline": t_end if arrive_by else None,
         "ride_all": ride_all, "transit_only": transit_only, "transit_competitive": transit_competitive,
         "min_gain_min": args.min_gain_min,
@@ -5690,6 +5693,34 @@ def dropped_text(b, full, cur, by, car):
         "driving all the way" if car else "riding all the way")
 
 
+def competitive_note(res, cur, by, car):
+    """The NOTE for a trip where no first ride to a hub beats transit only: what does gain time, if anything. A plan
+    listed under FINISH WITH A RIDE gains --min-gain-min over transit only, so the NOTE then points to it."""
+    to, ra, fin = res["transit_only"], res["ride_all"], res.get("finish_with_ride") or []
+
+    def gain(o):
+        return ((o["book_by"] - to["leave_by"]) if by else (to["arrive"] - o["arrive"])) / 60.0
+    short = " (or the short ride to its first stop)" if to.get("short_ride") else ""
+    whole = "%s all the way gains %.0f min for ~%s" % (
+        "Driving" if car else "Riding", gain(ra),
+        "$%.2f plus parking at the destination" % ra["cost"] if car else "%.0f %s" % (ra["cost"], cur))
+    worth = gain(ra) >= (1 if car else res["min_gain_min"])
+    lead = ("no drive-to-transit hub beats transit only on time or cost" if car else
+            "no ride-to-transit hub gains %d+ min over transit only" % res["min_gain_min"] if worth or fin else
+            "no ride option gains %d+ min over transit only" % res["min_gain_min"])
+    if fin:
+        o = max(fin, key=gain)
+        known = o.get("fare_complete") and (o.get("fare_currency") or cur) == cur
+        return ("NOTE  %s, but a ride at the end gains %.0f min: see FINISH WITH A RIDE (%s %s, ~%.0f %s %s). "
+                "%sCompare it with transit only%s."
+                % (lead, gain(o), "leave by" if by else "arrive", fmt_t(o["book_by"] if by else o["arrive"]),
+                   o["total_ride_cost"] + (o["transit_fare"] if known else 0.0), cur,
+                   "in total" if known else "for the rides, plus the fare", whole + ". " if worth else "", short))
+    if worth:
+        return "NOTE  %s. %s; otherwise transit only%s." % (lead, whole, short)
+    return "NOTE  %s. Recommend transit only%s." % (lead, short)
+
+
 def render(res):
     cur = res["pricing"].get("currency", "")
     by = res.get("mode") == "arrive_by"
@@ -5701,6 +5732,9 @@ def render(res):
     out.append("WHEN  %s (%s)   region: %s   %s radius: %s km   search window %s h   fares at %s rates where taken"
                % (res["depart"], res.get("timezone") or "local time", res["region"] or "none",
                   "drive" if car else "ride", res["radius_km"], res.get("window_h", "?"), res.get("payment", "card")))
+    if by and res["deadline"] >= 86400 and res.get("base_date"):   # the window starts the day before the deadline
+        out.append("      clock times are on %s; (+1d) marks the day after"
+                   % dt.date.fromisoformat(res["base_date"]).strftime("%a %Y-%m-%d"))
     out.append("FEEDS  " + "; ".join("%s (%s..%s%s)" % (f["name"], f["service_from"], f["service_to"],
                                                        ", hand-entered" if f.get("hand_entered") else "")
                                      for f in res["feeds"]))
@@ -5796,21 +5830,7 @@ def render(res):
     else:
         out.append("BASELINE transit only: none found (see WARNING lines)")
     if res.get("transit_competitive"):
-        gain_all = ((to["leave_by"] - ra["book_by"]) if by else (to["arrive"] - ra["arrive"])) / 60.0 * (-1 if by else 1)
-        short = " (or the short ride to its first stop)" if to.get("short_ride") else ""
-        if gain_all >= 1 and car:
-            out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Driving all the way gains "
-                       "%.0f min for ~$%.2f plus parking at the destination; otherwise transit only."
-                       % (gain_all, ra["cost"]))
-        elif car:
-            out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Recommend transit only.")
-        elif gain_all >= res["min_gain_min"]:
-            out.append("NOTE  no ride-to-transit hub gains %d+ min over transit only. Riding all the way gains %.0f min "
-                       "for ~%.0f %s; otherwise transit only%s."
-                       % (res["min_gain_min"], gain_all, ra["cost"], cur, short))
-        else:
-            out.append("NOTE  no ride option gains %d+ min over transit only. Recommend transit only%s."
-                       % (res["min_gain_min"], short))
+        out.append(competitive_note(res, cur, by, car))
     out.append("")
 
     def block(title, opts):
@@ -5935,7 +5955,7 @@ def render(res):
                          % (o["ride_km"], o["ride_min"], o["hub"], (o.get("parking") or {}).get("text", "?"),
                             o["car_cost"], unknown_parking(o.get("parking")), fmt_t(o["book_by"])))
             else:
-                first = ("walk to the first stop" if o["ride_source"] == "walk" else
+                first = ("walk to the first stop, leave by %s" % fmt_t(o["book_by"]) if o["ride_source"] == "walk" else
                          "ride %.1f km / %.0f min to %s ~%.0f %s%s, book by %s"
                          % (o["ride_km"], o["ride_min"], o["hub"], o["ride_cost"], cur,
                             place_fee_text(o["place_fee"], res), fmt_t(o["book_by"])))
@@ -5956,9 +5976,9 @@ def render(res):
                 out.append("    backup if missed: %s at %s, arrive %s"
                            % (o["backup"]["route"], fmt_t(o["backup"]["board"]), fmt_t(o["backup"]["arrive"])))
             elif o["backup"]:
-                out.append("    safer earlier option: book by %s, %s at %s, arrive %s"
-                           % (fmt_t(o["backup"]["book_by"]), o["backup"]["route"], fmt_t(o["backup"]["board"]),
-                              fmt_t(o["backup"]["arrive"])))
+                out.append("    safer earlier option: %s by %s, %s at %s, arrive %s"
+                           % ("leave" if car or o["ride_source"] == "walk" else "book", fmt_t(o["backup"]["book_by"]),
+                              o["backup"]["route"], fmt_t(o["backup"]["board"]), fmt_t(o["backup"]["arrive"])))
             out.append("    check: final drive %s%s" % (fr["check_drive"], ("\n           final ride quote %s" % fr["uber"])
                                                          if fr.get("uber") else ""))
             out.append("")

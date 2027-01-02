@@ -167,10 +167,10 @@ class PaperTransfers(unittest.TestCase):
                 leg("Brampton Transit", "511", "Lisgar GO Station", "Steeles / Mavis", hms(21, 25)),
                 leg("MiWay", "61", "Steeles / Mavis", "City Centre Transit Terminal", hms(21, 50))]
         total, _cur, parts, complete = self.fare(legs)
-        self.assertEqual([p["fare"] for p in parts], [4.25, 0.0, 3.5])   # was 4.25 in all
-        self.assertEqual((total, complete), (7.75, True))
+        self.assertEqual([p["fare"] for p in parts], [4.5, 0.0, 3.65])   # the last leg was free too
+        self.assertEqual((total, complete), (8.15, True))
         self.assertIn("free from Milton Transit", parts[1]["note"])
-        self.assertEqual(self.fare(legs, "cash")[0], 8.75)
+        self.assertEqual(self.fare(legs, "cash")[0], 9.0)
 
     def test_card_taps_still_transfer(self):
         legs = [leg("Brampton Transit", "511", "A", "Steeles / Mavis", hms(21, 0)),
@@ -184,10 +184,10 @@ class PaperTransfers(unittest.TestCase):
     def test_one_feed_far_apart_pays_twice(self):
         far = [leg("MiWay", "1", "X", "Y", hms(21, 0)), leg("MiWay", "2", "Y", "Z", hms(23, 30))]
         total, _c, parts, _ok = self.fare(far)
-        self.assertEqual((total, len(parts)), (7.0, 2))                     # 150 min apart, 120 min window
+        self.assertEqual((total, len(parts)), (7.3, 2))                     # 150 min apart, 120 min window
         near = [leg("MiWay", "1", "X", "Y", hms(21, 0)), leg("MiWay", "2", "Y", "Z", hms(22, 30))]
         total, _c, parts, _ok = self.fare(near)
-        self.assertEqual((total, len(parts)), (3.5, 1))
+        self.assertEqual((total, len(parts)), (3.65, 1))
 
 
 # ---------------------------------------------------------------------------------------------------- item 3

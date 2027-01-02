@@ -1,6 +1,7 @@
 # Greater Toronto and Hamilton Area (GTHA): rider notes
 
-Verified 2026-10-09 and 2026-10-10 (service counts from GO's GTFS feed published 2026-10-05). Feed list,
+Verified 2026-10-09 and 2026-10-10 (service counts from GO's GTFS feed published 2026-10-05); local fares, feed
+dates and track work again on 2027-01-01. Feed list,
 stop map and ride pricing live in `gtha.json`. This file covers what the script cannot tell you, and
 gives enough data to plan by hand when the script cannot run. Re-check fares, on-demand hours and LRT
 status if this file is more than six months old.
@@ -41,7 +42,7 @@ toward Richmond Hill or Unionville" (or toward Hamilton for the other way).
 | Milton GO (ML / 00194, z24) | Train MI to Union 06:00 to 08:30 only (10 trains). Bus 21, 22, 27 | No trains. Bus 21 to Union hourly, 04:55 to 00:25. | Bus 21 to Square One takes about 70 min. |
 | Meadowvale, Streetsville, Erindale GO | Train MI peak only. Bus 21 | Bus 21 only. | MiWay connections at each. |
 | Bramalea GO (BE / 02728, 08041, z32) | Train KI both ways all day. Bus 30, 31, 32, 41, 47, 48, 56 | Train KI to Union every 30, 08:00 to 23:00. Bus 30, 31, 47. | Major 407-corridor bus hub. |
-| Bronte GO, Appleby GO (BO / 00264, z14) | Train LW both ways all day | Train LW every 30 on normal weekends. **Many weekends in fall 2026 have no trains here (track work): check alerts.** | Last LW toward Union about 23:20. |
+| Bronte GO, Appleby GO (BO / 00264, z14) | Train LW both ways all day | Train LW every 30 on normal weekends. **Some weekends have no trains here (track work): check alerts.** | Last LW toward Union about 23:20. |
 
 ## 2. On-demand services (not in any GTHA timetable feed)
 
@@ -84,11 +85,16 @@ within one zone is 4.40. Square One and Mississauga City Centre are the same GO 
   any single fare over about $10, or a round trip over $5 each way. It is an e-ticket, so TTC, MiWay,
   Brampton, YRT and DRT legs with it are not free under One Fare; Milton accepts GO e-tickets for its
   free GO connection.
-- **Local adult fares 2026** (PRESTO / bank-card tap / cash): MiWay 3.50 / 4.50 / 4.50; Brampton
+- **Local adult fares, January 2027** (PRESTO / bank-card tap / cash): MiWay 3.65 / 4.50 / 4.50; Brampton
   3.55 / 4.75 / 4.75; Oakville 3.50 / 4.00 / 4.00; Burlington 2.85 / 3.75 / 3.75; HSR 2.85 / 3.75 /
-  3.75; YRT 4.24 / 4.65 / 4.65; DRT 3.84 / 4.85 / 4.85; TTC 3.30 / 3.30 / 3.35; Milton 4.25 cash or
+  3.75; YRT 4.24 / 4.65 / 4.65; DRT 3.84 / 4.85 / 4.85; TTC 3.30 / 3.30 / 3.35; Milton 4.50 cash or
   3.85 Token Transit app. `gtha.json` holds these as `card`, `contactless` and `cash`; the script picks
   one with `--payment`. A bank-card tap gets the same transfers as PRESTO but often the cash price.
+- **Not PRESTO:** Grand River Transit (Kitchener, Waterloo, Cambridge; buses and ION light rail) is 4.00 cash or
+  3.00 with the GRT Pay app or an EasyGO card, and one fare covers buses and trains for 2 hours. Guelph Transit is
+  3.50 cash or 2.95 with its OnYourWay card, good for 90 minutes. Neither takes PRESTO or a bank-card tap on the
+  bus; ION station machines sell the 4.00 ticket for cash, credit or debit. Both refund the local fare when you
+  connect with GO, but only after you link their own card to the program, so the script does not count it.
 - **Milton Transit has no PRESTO or card readers.** Pay cash, a ticket or Token Transit; a PRESTO or
   bank card is only *shown* to the driver as proof for the free GO connection.
 
@@ -125,7 +131,8 @@ paid: a free transfer never restarts it.
   PRESTO card, bank card, or a dated GO ticket, pass or e-ticket to the driver. Milton-only trips pay
   the normal fare. (Milton runs its timed GO connections on weekdays 05:30 to 10:00 and 15:00 to
   20:00; that is a service pattern, not a fare limit.)
-- **UP Express** is not in One Fare: UP and GO are separate fares.
+- **UP Express** is not in One Fare: UP and GO are separate fares. A credit or debit card tapped on the reader pays
+  the PRESTO adult fare (Union to Pearson 9.25): tap in and out instead of buying the 12.35 ticket.
 
 **Ride-hail prices.** `gtha.json` uses the last Uber Ontario rate card found (2024-02-22; Toronto region =
 Toronto, Halton, Peel) plus 13% HST with no uplift. Uber has set each fare upfront since, so the result is
@@ -206,14 +213,14 @@ charge more when an event lets out, and nobody publishes by how much; the estima
 - **Weekday-only GO bus routes**: 22, 32, 38, 41, 43, 48, 56. See the weekend column in section 1.
 - **GO uses the Saturday schedule on statutory holidays** (confirmed for Thanksgiving 2026-10-12).
   Milton OnDemand does not run on holidays.
-- **Weekend track work.** Lakeshore West weekends in fall 2026 often have no trains at Bronte and
-  Appleby (shuttle buses instead), and other lines have weekend closures too. GO's timetable data lags
-  its service alerts by weeks, so for any weekend trip check https://www.gotransit.com/en/service-updates
-  and trust the alert over the timetable.
+- **Weekend track work.** Lakeshore West, Lakeshore East, Kitchener, Barrie and Stouffville have planned weekends
+  with no trains on part of the line (buses on some of them, and some stations with no service at all). GO lists
+  the dates in its six-month construction look-ahead. The timetable data can lag the alerts by weeks, so for any
+  weekend trip check https://www.gotransit.com/en/service-updates and trust the alert over the timetable.
 - **Overnight**: GO route 40 (signed 40 or 40C) is the backbone along the 403/407 (about every 1 to
   2 h overnight at Trafalgar@407). GO 94 runs overnight on the Mississauga Transitway. TTC Blue Night routes run about
   01:30 to 05:30.
-- **Hazel McCallion (Hurontario) LRT is not open in 2026.** No passenger date; 2028 or later. Never
+- **Hazel McCallion (Hurontario) LRT is not open.** No passenger date; 2028 or later. Never
   route via it.
 
 ## 5. Live times and official planners
@@ -248,11 +255,22 @@ charge more when an event lets out, and nobody publishes by how much; the estima
   link is gone). The MobilityDatabase mirror (`mdb-725`, `mdb-1994`) trailed the ArcGIS file by one
   day in August and September 2026, so `gtha.json` lists the mirror first and ArcGIS as the fallback.
 - **Burlington** replaces its file about a month before each service period, so the official URL can
-  miss today. The script falls back to older copies automatically and says so.
-- **Oakville, Brampton, TTC and YRT** files end around 2026-10-31 / 11-01. If a WARNING says a feed
-  has no service on the trip date, the replacement has not been published yet.
-- **Grand River Transit** (Waterloo Region): official feed unreachable on 2026-10-09. Use the GRT
-  planner.
+  miss today. The script keeps the file it downloaded before and uses it until it ends, and says so; on a
+  first run it needs the older copy listed in `gtha.json`.
+- **Every feed covers one service period**, often only weeks ahead: the FEEDS line prints the dates of each. If a
+  WARNING says a feed has no service on the trip date, its next file has not been published yet: plan that leg on
+  the agency's own site.
+- **York Region Transit** moved its file to `https://tirs.yrt.ca/google/google_transit.zip` (the old yrt.ca link
+  answers 404). On 2027-01-01 it ended on 2027-01-02, with new schedules from 2027-01-03, so the next file was
+  due. You can tell it has come when the FEEDS line shows a later end date for York Region Transit. Until then
+  the buses run but the plan leaves them out: use https://yrt.ca/en/schedules-and-maps/service-schedules.aspx ;
+  changes are listed at https://yrt.ca/news/service-changes-and-updates/
+- **Orangeville Transit** runs in 2027, but on 2027-01-01 both copies of its file ended on 2026-12-31, so the plan
+  leaves it out. Buses are back from Saturday 2027-01-02 on two routes, Blue and Orange (weekdays 06:30 to
+  20:45, Saturday 07:15 to 19:15, no Sunday service), and are free until 2027-07-21. Schedule:
+  https://www.orangeville.ca/en/living-here/schedules-and-map.aspx
+- **Grand River Transit** (Waterloo Region) publishes two files, buses and the ION light rail, and both are used.
+  The bus file starts at the next service period, so the script takes the days before it from the mirror.
 - **Halton Hills** has no fixed-route local transit. Georgetown and Acton are served only by GO.
 - **Brampton** declares the America/New_York time zone. It keeps the same clock as Toronto.
 - **Stop map**: `gtha.json` stores each feed's stop cells (about 2 km squares). Rebuild with

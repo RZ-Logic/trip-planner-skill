@@ -57,8 +57,8 @@ The skill is the folder [`plugins/trip-planner/skills/trip-planner/`](plugins/tr
 | Claude Code plugin | `/plugin marketplace add RZ-Logic/trip-planner-skill`, then `/plugin install trip-planner@rz-logic-skills` |
 | Codex plugin | `codex plugin marketplace add RZ-Logic/trip-planner-skill`, then install from the Plugins Directory |
 | Any client | `npx skills add RZ-Logic/trip-planner-skill` |
-| Claude Code (copy) | `cp -r plugins/trip-planner/skills/trip-planner ~/.claude/skills/` |
-| Codex, Gemini CLI, Cursor, Copilot (copy) | `cp -r plugins/trip-planner/skills/trip-planner ~/.agents/skills/` |
+| Claude Code (copy) | `mkdir -p ~/.claude/skills; cp -r plugins/trip-planner/skills/trip-planner ~/.claude/skills/` |
+| Codex, Gemini CLI, Cursor, Copilot (copy) | `mkdir -p ~/.agents/skills; cp -r plugins/trip-planner/skills/trip-planner ~/.agents/skills/` |
 | claude.ai | `python tools/build_zip.py`, then Customize > Skills > + > Upload `dist/trip-planner.zip`. Turn on code execution and network access. |
 | Claude API | Upload the zip with `POST /v1/skills` and attach it to a container with the code execution tool. The API sandbox has no network, so the agent uses the bundled data and the manual method. With `lat,lon` and `--routing estimate`, a trip whose timetables are all hand-entered or cached still plans offline, with an `OFFLINE` WARNING. |
 
@@ -74,7 +74,7 @@ Or run the scripts directly (Python 3.8+, no installs):
 
 ```bash
 cd plugins/trip-planner/skills/trip-planner
-python scripts/trip_hubs.py --origin "43.4988,-79.8560" --dest "43.5933,-79.6441" --depart "2026-10-15 21:00"
+python scripts/trip_hubs.py --origin "43.4988,-79.8560" --dest "43.5933,-79.6441" --depart now
 python scripts/drive_plan.py --origin "43.4988,-79.8560" --dest "43.0791,-79.0784" --depart now --stay-hours 4 --car "2023 Toyota RAV4 Hybrid"
 ```
 
@@ -85,56 +85,62 @@ python scripts/drive_plan.py --origin "43.4988,-79.8560" --dest "43.0791,-79.078
 **Ride + transit.** Milton Community Park to Square One, Mississauga, leaving at 21:00 on a weekday (trimmed):
 
 ```text
-$ python scripts/trip_hubs.py --origin "43.498757,-79.855987" --dest "43.5933,-79.6441" --depart "2026-10-15 21:00"
-COVERAGE  1495 stops in range grouped into 635 hubs, 610 of them reach the destination in the window.
-BASELINE ride all the way: arrive 21:35, 29.5 km, 29 min, ~40 CAD (osrm x1.00)
-BASELINE transit only: leave by 21:25, arrive 23:13, transit fare 7.75 CAD (Milton Transit 4.25; Brampton Transit free from Milton Transit (Milton route 21 paper transfer); MiWay 3.50)
+$ python scripts/trip_hubs.py --origin "43.498757,-79.855987" --dest "43.5933,-79.6441" --depart "2027-01-12 21:00"
+COVERAGE  1496 stops in range grouped into 633 hubs, 610 of them reach the destination in the window.
+BASELINE ride all the way: arrive 21:34, 29.5 km, 29 min, ~40 CAD (osrm x1.00); Wait & Save about 28 to 36 CAD if you can wait longer for a driver
+TOLL    not in the ride price above: the fastest route takes the 407 ETR (Derry Rd to Hwy 403). If the app plans that way, the price it shows already includes the toll: about 6 CAD with tax, or more
+BASELINE transit only: leave by 21:25, arrive 23:04, transit fare 4.50 CAD (Milton Transit 4.50; MiWay free from Milton Transit (Milton route 21 paper transfer))
 
-BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier)
- 1. Winston Churchill Blvd At Eglinton Ave  [MiWay]
-    ride 19.1 km / 24 min (osrm x1.00), ~28 CAD  |  book by 21:00, board 21:34, ARRIVE 21:51
-    transit fare 3.50 CAD (MiWay 3.50), total ~32 CAD
-        MiWay 109 "109 S Express Meadowvale Exp": Winston Churchill Blvd At Eglinton Ave -> City Centre Transit Terminal Platform A (21:34-21:47, 3 stops)
-    backup if missed: MiWay 109 "109 S Express Meadowvale Exp" at 21:49, arrive 22:06
- 2. Bronte Rd. @ Hwy. 407 Park & Ride  [GO Transit]
-    ride 10.3 km / 13 min (osrm x1.00), ~18 CAD  |  book by 21:08, board 21:31, ARRIVE 22:05
-    transit fare 7.38 CAD (GO Transit 7.38), total ~25 CAD
-        GO Transit 47 "47G - Erin Mills": Bronte Rd. @ Hwy. 407 Park & Ride -> Trafalgar Rd. @ Hwy. 407 Park & Ride (21:31-21:39, nonstop)
-        GO Transit 40 "40C - Unionville GO": Trafalgar Rd. @ Hwy. 407 Park & Ride -> Square One (21:45-22:00, nonstop)
-    backup if missed: GO Transit 41 "41 - Pickering GO" at 21:46, arrive 22:20
+BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier; near ties go to fewer vehicles)
+ 1. Winston Churchill Blvd At Battleford Rd  [MiWay]
+    ride 14.5 km / 19 min (osrm x1.00), ~23 CAD  |  book by 21:07, board 21:38, ARRIVE 22:06
+    transit fare 3.65 CAD (MiWay 3.65), total ~27 CAD
+        MiWay 109 "109 S Express Meadowvale Exp": Winston Churchill Blvd At Battleford Rd -> City Centre Transit Terminal Platform A (21:38-22:02, 7 stops)
+    backup if missed: MiWay 109 "109 S Express Meadowvale Exp" at 21:53, arrive 22:21
+ 2. Derry Rd. W. @ Ninth Line  [GO Transit]
+    ride 11.1 km / 14 min (osrm x1.00), ~19 CAD  |  book by 21:00, board 21:25, ARRIVE 22:06
+    transit fare 3.71 CAD (GO Transit 3.71; MiWay free from GO Transit (One Fare, within 3 h of the GO tap)), total ~23 CAD
+        GO Transit 48 "48 - Hwy. 407 Bus Term": Derry Rd. W. @ Ninth Line -> Aquitaine Ave. @ Meadowvale Town Centre Circle (21:25-21:31, 7 stops)
+        MiWay 109 "109 S Express Meadowvale Exp": Meadowvale Town Centre Bus Terminal Platform J -> City Centre Transit Terminal Platform A (21:35-22:02, 8 stops)
+    backup if missed: GO Transit 21 "21 - Union Station" at 21:28, arrive 22:21
+ 3. Regional Rd. 25 @ Hwy. 401 Park & Ride  [GO Transit]
+    ride 5.3 km / 10 min (osrm x1.00), ~13 CAD  |  book by 21:10, board 21:31, ARRIVE 22:15
+    transit fare 7.63 CAD (GO Transit 7.63), total ~21 CAD
+        GO Transit 25 "25 - Square One": Regional Rd. 25 @ Hwy. 401 Park & Ride -> Square One (21:31-22:10, 3 stops)
+    backup if missed: GO Transit 29 "29A - Square One" at 21:44, arrive 22:20
 ```
 
-Riding all the way arrives first (21:35, about $40). A ride to Winston Churchill at Eglinton for the MiWay 109 arrives at 21:51 for about $32, the 407 park and ride at 22:05 for about $25, and transit alone at 23:13 for $7.75. The agent picks by the user's priority and gives the hub name to type into Uber, the bus to board and the backup.
+Riding all the way arrives first (21:34, about $40, and about $6 more if the driver takes the 407). A ride to Winston Churchill at Battleford for the MiWay 109 arrives at 22:06 for about $27 without a change. From Derry Rd at Ninth Line it is the same arrival for about $23 with one change, from the 401 park and ride 22:15 for about $21, and transit alone takes until 23:04 for $4.50. The agent picks by the user's priority and gives the hub name to type into Uber, the bus to board and the backup.
 
 **Driving.** Milton Community Park to Bay St, Toronto, arriving by 09:00 on a weekday, parked all day (trimmed):
 
 ```text
-$ python scripts/drive_plan.py --origin "43.498757,-79.855987" --dest "43.6453,-79.3806" --arrive-by "2026-10-14 09:00" --stay-hours 9 --car "2022 Toyota Corolla"
+$ python scripts/drive_plan.py --origin "43.498757,-79.855987" --dest "43.6453,-79.3806" --arrive-by "2027-01-13 09:00" --stay-hours 9 --car "2022 Toyota Corolla"
 CAR        2022 Toyota Corolla: 7.9 city / 6.2 hwy L/100 km, regular (NRCan 2022 rating, median of 9 variants)
-ROUTES
-  A. Fastest via 407 ETR (Bronte Rd to Hwy 403, 11 km): 60 km, about 1 h 10 (allow 1 h 40), leave by 07:06, arrive 08:16
-     407 ETR eastbound, weekday 07:00 to 09:30 band: $7.75 with a transponder, $13.05 without (+$5 account fee that month)
-     fuel ~$7.40 (60 km at 6.6 L/100 km, $1.876/L Toronto West regular, week of 2026-10-05)
-  B. Toll-free via Derry Road West, Hwy 401, Hwy 427, Gardiner Expressway: 56 km, about 1 h 10 (allow 1 h 42), leave by 07:03, arrive 08:13, fuel ~$6.93, total ~$6.93
-TRADE-OFF  The 407 lets you leave 3 min later (typical drive about the same) for $18.52 ($370/h). At $30/h of your time: take B (toll-free).
+ROUTES     costs are fuel and tolls; parking is extra (see PARKING)
+  A. Fastest via 407 ETR (Bronte Rd to Hwy 403, 11 km): 60 km, about 1 h 10 (allow 1 h 40), leave by 07:05, arrive 08:15
+     407 ETR eastbound, weekday 07:00 to 09:30 band: $8.77 with a transponder, $14.17 without (+$5.10 account fee that month)
+     fuel ~$6.22 (60 km at 7.1 L/100 km incl. 8% for the cold, $1.458/L Toronto West regular, week of 2026-12-21)
+  B. Toll-free via Derry Road West, Hwy 401, Hwy 427, Gardiner Expressway: 56 km, about 1 h 11 (allow 1 h 42), leave by 07:03, arrive 08:13, fuel ~$5.82, fuel and tolls ~$5.82
+TRADE-OFF  The 407 lets you leave 2 min later (typical drive about the same) for $19.66 ($590/h). At $30/h of your time: take B (toll-free).
 ARRIVAL    Leave by 07:03 to be at the door by 09:00 (planned on the allow time 1 h 42 + parking 4 + walk 5 + 5 min spare).
-PARKING    near the destination, 9 h stay, parked 08:13 to 18:05 (9 h 52), within 800 m
-  1. Public garage S of the destination: $18.00 for 9 h 52, 335 m walk (osm, OpenStreetMap); price given for Mon-Fri only
-  2. Impark: $22.00 for 9 h 52, 282 m walk (stale, OpenStreetMap); price given for Mon-Fri only; price tagged as of 2019
-  3. Green P 40 York Street: $25.00 for 9 h 52 (2019 data), 225 m walk (stale, Green P 2019 open data); 2019 rates; check the Green P page
+PARKING    near the destination, 9 h stay, parked 08:13 to 18:05 (9 h 51), within 800 m
+  1. Public garage S of the destination: $18.00 for 9 h 51, 335 m walk (osm, OpenStreetMap); price given for Mon-Fri only
+  2. Impark: $22.00 for 9 h 51, 282 m walk (stale, OpenStreetMap); price given for Mon-Fri only; price tagged as of 2019
+  3. Green P 40 York Street: $25.00 for 9 h 51 (2019 data), 225 m walk (stale, Green P 2019 open data); 2019 rates; check the Green P page
 PARK AND RIDE  run because the destination is in downtown Toronto
   1. Drive 4.4 km to Milton GO (free GO parking, first come, first served; busy lots can fill on weekday mornings), leave by 07:17, board GO Transit MI "Milton GO 07:45 - Union Station GO 08:48" at 07:45, arrive 08:48
-     there and back: car $1.08 + fares $20.66 = $21.74, vs driving ~$13.87 + parking $18.00 = $31.87; leave 14 min later than driving
+     there and back: car $0.90 + fares $20.66 = $21.56, vs driving ~$11.64 + parking $18.00 = $29.64; leave 14 min later than driving
 ```
 
-The trade-off prices the default case, no transponder: the $13.05 toll, the $5 account fee and $0.47 more fuel make $18.52. With `--transponder` it is $8.22 (about $164 an hour); the pick is the same. The agent would propose Milton GO, about $21.74 there and back against $31.87 to drive and park, once it has found a train back at the user's return time and checked the lots marked `osm` or `stale`.
+The trade-off prices the default case, no transponder: the $14.17 toll, the $5.10 account fee and about $0.40 more fuel make $19.66. With `--transponder` it is $9.16 (about $275 an hour); the pick is the same. The agent would propose Milton GO, about $21.56 there and back against $29.64 to drive and park, once it has found a train back at the user's return time and checked the lots marked `osm` or `stale`.
 
 ---
 
 ## ⚡ What It Does
 
 **Ride + transit** ([`trip_hubs.py`](plugins/trip-planner/skills/trip-planner/scripts/trip_hubs.py))
-- Checks every transit stop within ride range in one backward pass over the GTFS timetables. The Milton example above compares 1,495 stops in 635 hubs. The scan's own time is shown in its progress line on stderr; the full run, with downloads and routing, takes longer.
+- Checks every transit stop within ride range in one backward pass over the GTFS timetables. The Milton example above compares 1,496 stops in 633 hubs. The scan's own time is shown in its progress line on stderr; the full run, with downloads and routing, takes longer.
 - Prices each option: the ride from regional Uber rate cards, then fares with free and credited transfers.
 - **Airport pickups.** Includes Uber's pickup and drop-off fees at Pearson, Ottawa, Hamilton and London, says where to meet the car, and at Pearson Terminal 3 prices the same ride from a hotel 8 minutes' walk away, off airport land. When the fastest route takes the 407, it prints the toll to expect in the app's price.
 - Gives the latest time to book, a backup departure and check links.
@@ -150,7 +156,7 @@ The trade-off prices the default case, no transponder: the $13.05 toll, the $5 a
 - **Handoff.** Google Maps, Waze and Apple Maps links that navigate to the chosen lot.
 
 **Coverage.**
-- **Transit:** the Greater Toronto and Hamilton Area (13 working feeds; Grand River Transit is listed but skipped until a current file is available; transfer rules, Uber rate cards) and 48 Ontario getaway destinations, from Grand Bend and Tobermory to Muskoka, Prince Edward County and Niagara. Elsewhere, feeds are discovered automatically, including US cities inside the Ontario boxes (Detroit, Buffalo), which also get a generic ride estimate.
+- **Transit:** the Greater Toronto and Hamilton Area with Waterloo Region (15 feeds; transfer rules, Uber rate cards) and 48 Ontario getaway destinations, from Grand Bend and Tobermory to Muskoka, Prince Edward County and Niagara. Elsewhere, feeds are discovered automatically, including US cities inside the Ontario boxes (Detroit, Buffalo), which also get a generic ride estimate.
 - **Driving:** routes, OpenStreetMap parking and weather support trips beyond Ontario. Charger data covers the US and Canada (NLR, queried with `country=all`). The 407 model, fuel prices, city parking data and curated tourist parking are Ontario.
 
 ---
@@ -159,15 +165,15 @@ The trade-off prices the default case, no transponder: the $13.05 toll, the $5 a
 
 ### Real trips
 
-From a home in Milton (the address is not published), October 2026, except the EV run and the Bay St run, which is the driving example above. The quick start and the examples start from a public stand-in point (Milton Community Park), so their distances and times differ a little from the home runs.
+From a home in Milton (the address is not published), October 2026, except the EV run and the Bay St run (the driving example above), both from 2027-01-01. The quick start and the examples start from a public stand-in point (Milton Community Park), so their distances and times differ a little from the home runs.
 
 | Trip | Outcome |
 |---|---|
 | **Milton to Mississauga, weekday 21:00** (ride + transit) | Uber 7.6 km to the Bronte Rd @ Hwy 407 Park & Ride, then a GO bus: about $20 and 22:19, against $34 for Uber all the way and 23:17 by transit alone. |
-| **Milton to Bay St, arrive by 09:00** (drive; the example above, from the stand-in point) | Toll-free, leave by 07:03; the 407 only lets you leave 3 min later, for $18.52. Better: Milton GO, $21.74 there and back against $31.87 driving and parking. |
+| **Milton to Bay St, arrive by 09:00** (drive; the example above, from the stand-in point) | Toll-free, leave by 07:03; the 407 only lets you leave 2 min later, for $19.66. Better: Milton GO, $21.56 there and back against $29.64 driving and parking. |
 | **Milton to the Toronto Island ferry, Sunday** (drive) | The first version ranked a Green P lot first that **closed in 2021**; a manual check caught it. Closed lots are now dropped, possibly closed ones flagged, and stale ones carry a check line. |
 | **Milton to Niagara Falls, Sunday 13:51** (TomTom live) | A 10 min jam showed up about 30 km out, near Burlington. The 407 saved about 16 min each way for $14.85 without a transponder. The agent verified a city lot on Ellen Ave at $12 for 8 h, against $30 at Table Rock. |
-| **Toronto to Ottawa, Equinox EV at 80%** | One stop at a 100 kW FLO charger at km 211, 40 min, about $11.73; arrives with 20%. |
+| **Toronto to Ottawa, Equinox EV at 80%, January** | One stop at a 100 kW FLO charger at km 211: 46 min at -1 C, about $13.76, arrives with 25%. At 10 C: 32 min, about $9.14. |
 | **Milton to Grand Bend, Thanksgiving Monday** | Off-season, so the free Municipal Dr lot 326 m from the door, with the summer rates flagged as not applying. |
 
 ### Drive times against Google
@@ -226,7 +232,7 @@ On Windows, Python trusts only root certificates Windows has already downloaded.
 
 ## 🫡 Limitations
 
-- **Bundled data is as of 2026-10-10.** The region files and the driving prices (fuel and electricity costs, parking, EV charging) were last checked then (the 407's 2027 tolls and Uber's airport and city fees on 2027-01-01), and a run warns once a file is more than six months old. [`references/sources.md`](plugins/trip-planner/skills/trip-planner/references/sources.md) lists every source.
+- **Bundled data is as of 2026-10-10.** The region files and the driving prices (fuel and electricity costs, parking, EV charging) were last checked then (the 407's 2027 tolls, Uber's airport and city fees, and the fares, timetables and parking prices that changed for January 2027 on 2027-01-01), and a run warns once a file is more than six months old. [`references/sources.md`](plugins/trip-planner/skills/trip-planner/references/sources.md) lists every source.
 - **Without TomTom, times come from a model.** It knows rush hours, not today's collision. It was calibrated on nine routes, all from Milton.
 - **Parking data has gaps.**
   - Commercial operators (Impark, Indigo, SpotHero) publish no open prices and forbid scraping. Their lots are priced only when OpenStreetMap carries a fee tag, which can be years old (tagged `osm` or `stale`).

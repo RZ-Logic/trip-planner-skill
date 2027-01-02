@@ -379,10 +379,10 @@ class Fixes(unittest.TestCase):
     # ---- PR5 / K12: UP Express fares by station pair
     def test_up_express_pair_table_is_dated_and_sourced(self):
         up = self.gtha["flat_fares"]["UP Express"]
-        self.assertEqual(up["verified"], "2026-10-10")
+        self.assertEqual(up["verified"], "2027-01-01")
         self.assertIn("upexpress.com", up["source"])
         self.assertEqual(len(up["pairs"]), 10)
-        self.assertEqual(up["pairs"]["Union|Weston"], {"card": 5.02, "cash": 5.65, "contactless": 5.65})
+        self.assertEqual(up["pairs"]["Union|Weston"], {"card": 5.02, "cash": 5.65, "contactless": 5.02})
         self.assertEqual(up["pairs"]["Union|Pearson"]["cash"], 12.35)
         go = next(a for a in self.gtha["park_and_ride"]["agencies"] if a["agency"] == "GO Transit")
         self.assertIn("Pearson", [p["name"] for p in go["paid_only"]])   # airport parking is never free
@@ -406,7 +406,7 @@ class Fixes(unittest.TestCase):
     def test_up_express_fare_by_pair_either_direction(self):
         self.assertEqual(self.up_fare("Weston GO/UP", "UP Express Union Station")[0], 5.02)          # PRESTO
         self.assertEqual(self.up_fare("UP Express Union Station", "Weston GO/UP", "cash")[0], 5.65)  # ticket
-        self.assertEqual(self.up_fare("Weston GO/UP", "UP Express Union Station", "contactless")[0], 5.65)
+        self.assertEqual(self.up_fare("Weston GO/UP", "UP Express Union Station", "contactless")[0], 5.02)   # a tap = PRESTO
         self.assertEqual(self.up_fare("Bloor GO/UP", "UP Express Union Station", "cash")[0], 5.30)   # not GO 4.40
         self.assertEqual(self.up_fare("Mount Dennis GO/UP", "UP Express Union Station", "cash")[0], 5.50)
         self.assertEqual(self.up_fare("UP Express Pearson Airport", "UP Express Union Station", "cash")[0], 12.35)

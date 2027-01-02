@@ -56,7 +56,7 @@ class NiagaraHours(unittest.TestCase):
         cost, _b, ok = pk.price_rule(lot("niagara-falls", "Niagara Parks Lot A, Falls Parking (Table Rock)")["rule"],
                                      dt.datetime(2026, 10, 14, 10, 0), 240)
         self.assertTrue(ok)
-        self.assertEqual(cost, 30.0)   # October flat
+        self.assertEqual(cost, 35.0)   # October flat
         self.assertTrue(fits("niagara-falls", "Queen Victoria Place lot", dt.datetime(2026, 10, 14, 18, 0), 360))
 
     def test_city_lots_03_to_08(self):

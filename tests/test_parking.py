@@ -1012,7 +1012,7 @@ class CuratedDataFixes(unittest.TestCase):
         res, _ = real_find(44.5010, -80.2165, dt.datetime(2027, 8, 2, 11, 0), 120)
         self.assertEqual(by_name(res)["Ste. Marie St municipal lot"]["cost"], 0.0)
         res, _ = real_find(44.5010, -80.2165, dt.datetime(2027, 8, 3, 11, 0), 120)
-        self.assertEqual(by_name(res)["Ste. Marie St municipal lot"]["cost"], 2.0)
+        self.assertEqual(by_name(res)["Ste. Marie St municipal lot"]["cost"], 2.5)
 
     def test_elora_gorge(self):                        # W3
         res, _ = real_find(43.6720, -80.4467, dt.datetime(2026, 10, 24, 11, 0), 180)
@@ -1136,12 +1136,12 @@ class CuratedDataFixes(unittest.TestCase):
         self.assertIn("reseller", lot["notes"])
 
     def test_exhibition_west_lots(self):               # E12
-        res, _ = real_find(43.6305, -79.4155, dt.datetime(2026, 10, 14, 10, 0), 180)
-        names = by_name(res)
-        self.assertEqual(names["Exhibition Place Lot 855 (west end)"]["cost"], 15.0)
-        self.assertEqual(res["options"][0]["name"], "Exhibition Place Lot 855 (west end)")
         res, _ = real_find(43.6305, -79.4155, dt.datetime(2027, 3, 10, 10, 0), 180)
-        self.assertIn("2026 rates", by_name(res)["Exhibition Place Lot 852"]["notes"])
+        names = by_name(res)
+        self.assertEqual(names["Exhibition Place Lot 855 (west end)"]["cost"], 17.0)
+        self.assertEqual(res["options"][0]["name"], "Exhibition Place Lot 855 (west end)")
+        res, _ = real_find(43.6305, -79.4155, dt.datetime(2028, 3, 8, 10, 0), 180)
+        self.assertIn("2027 rates", by_name(res)["Exhibition Place Lot 852"]["notes"])
 
 
 class MuseItem4(unittest.TestCase):

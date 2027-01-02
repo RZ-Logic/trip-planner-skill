@@ -40,6 +40,19 @@ timetables below. Those were built on 2026-10-10 by automated searches of the op
 | `megabus-on-east` | Megabus Canada (Coach Canada) 2711/2720/2730 | Megabus journey API, `https://ca.megabus.com/journey-planner/api/journeys` | every city pair among the modelled stops, every date 2026-10-12 to 10-25, stitched into trips |
 | `megabus-on-west` | Megabus (Badder Bus) 2740 | Megabus journey API, `https://ca.megabus.com/journey-planner/api/journeys`, plus its `travel-dates` and `stops` calls | every date 2026-10-11 to 10-26 both ways, spot-checked on 14 later dates to 2027-01-05 |
 
+**Local fares and taxi limits in the region files** (read 2027-01-01; each page shows the price in force, so look there
+when a fare seems old):
+
+| What | Page | Notes |
+|---|---|---|
+| MiWay | https://www.mississauga.ca/miway-transit/announcements/miway-fare-changes-effective-january-1-2027/ | PRESTO adult 3.65 from 2027-01-01, cash stays 4.50 |
+| Milton Transit | https://www.milton.ca/news/posts/milton-transit-fares-to-increase-on-jan-1-2027 | cash 4.50, single e-ticket 3.85 |
+| UP Express | https://www.upexpress.com/en/ways-to-pay/presto-fares | a credit or debit tap pays the adult PRESTO fare |
+| Grand River Transit | https://www.grt.ca/fares-and-payment/fare-prices/ | cash 4.00, GRT Pay, Transit app or EasyGO card 3.00, 120 minutes |
+| Guelph Transit | https://guelph.ca/living/getting-around/bus/fares-and-passes/ | cash 3.50, OnYourWay card 2.95, 90 minutes |
+| GOST | https://www.owensound.ca/roads-transportation/public-transit/guelph-owen-sound-transit-gost/ | funded to 2027-03-31 |
+| Prince Edward County taxis | https://princeedwardcounty.civicweb.net/document/345847/ | By-law 148-2025, Schedule I: maximums from Picton, and the added fare for a pickup elsewhere; the 2027 fees (https://princeedwardcounty.civicweb.net/document/360374/) keep them |
+
 ## 2. Routing and second opinions
 
 | Source | URL | Key | Notes |
@@ -176,7 +189,7 @@ what a request did on the checked date, which is not a policy statement.
 | Parking, Toronto | [Green P carparks 2019](https://open.toronto.ca/dataset/green-p-parking/), [parking occupancy](https://open.toronto.ca/dataset/parking-occupancy/) (quarterly) | keyless | 2026-10-10 | **Observed:** the live Green P site returned bot-protection pages to scripts; its carpark pages render with JavaScript |
 | Parking, cities | ArcGIS layers of Burlington, Hamilton, Ottawa, Mississauga, Oakville, London, Kingston and Niagara Falls (each layer URL, licence URL and the city's attribution statement, where it sets one, in `driving/parking.json`; the skill's NOTICE lists each city's licence) | keyless near-point query | 2026-10-10 | Kingston and Niagara Falls give locations only; Oakville and London data date from 2018. `drive_plan.py` prints the attribution statement of each layer with a lot shown on the `SOURCES` line |
 | Parking, anywhere | OpenStreetMap via Overpass ([usage notes](https://wiki.openstreetmap.org/wiki/Overpass_API)) | keyless; identifying User-Agent | 2026-10-10 | **Observed:** curl's default User-Agent got HTTP 406 and a second parallel query got 429. Only about 13% of Ontario lots carry a fee tag: good for free lots, weak for prices |
-| Parking, tourist spots | towns, Niagara Parks, Ontario Parks, Parks Canada, conservation authorities (source URL per place and lot in `driving/parking-places-*.json`) | pages, curated | 2026-10-10 | check seasons and reservation lead times |
+| Parking, tourist spots | towns, Niagara Parks, Ontario Parks, Parks Canada, conservation authorities (source URL per place and lot in `driving/parking-places-*.json`) | pages, curated | 2026-10-10 | check seasons, reservation lead times and the new year's rates (every price carries a `rate_year`); Niagara Falls, Exhibition Place, Blue Mountain, Collingwood, Grand Bend, Brockville, Cobourg and the Ontario Parks fees were read again on 2027-01-01 |
 | Parking, commercial | Impark, SpotHero, ParkWhiz/Arrive, Parkopedia, HONK, Indigo, Precise ParkLink | none open | 2026-10-10 | **Terms:** [Impark](https://impark.com/terms-of-use/) forbids robots and scraping; SpotHero's robots.txt disallows `/api/`; [ParkWhiz/Arrive](https://developer.arrive.com/getting_started) is partner-only. **Observed:** no public API found for HONK or Indigo; the Precise ParkLink lot finder returned 403. Link out |
 | Parking, verify one lot | the operator's own lot page (Green P carpark pages appear in web search; Precise ParkLink lot pages open directly) | pages, one at a time | 2026-10-11 | use search results, a browser tool or the Green P app; never stealth modes |
 | Parking, review leads | Google Places API (New) [Nearby Search](https://developers.google.com/maps/documentation/places/web-service/nearby-search) with reviews | key with billing | 2026-10-10 | **Terms:** follow Google's [attribution and caching policies](https://developers.google.com/maps/documentation/places/web-service/policies); never scrape Google Maps. Reviews are leads, not prices |

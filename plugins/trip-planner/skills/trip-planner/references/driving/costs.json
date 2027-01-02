@@ -31,8 +31,8 @@
    {"column": "Kenora", "name": "Kenora", "lat": 49.7662, "lon": -94.4894, "source": "https://www.openstreetmap.org/relation/7678623"},
    {"column": "Parry Sound", "name": "Parry Sound", "lat": 45.3434, "lon": -80.0349, "source": "https://www.openstreetmap.org/way/1267736867"}
   ],
-  "fallback": {"date": "2026-10-05", "c_per_l": {"regular": 184.3, "premium": 214.5, "diesel": 250.0},
-               "basis": "Ontario average, week of 2026-10-05", "source": "https://www.ontario.ca/v1/files/fuel-prices/fueltypesall.csv"}
+  "fallback": {"date": "2026-12-21", "c_per_l": {"regular": 144.5, "premium": 175.0, "diesel": 200.0},
+               "basis": "Ontario average, week of 2026-12-21", "source": "https://www.ontario.ca/v1/files/fuel-prices/fueltypesall.csv"}
  },
  "consumption": {
   "source": "NRCan MY2026 Fuel Consumption Ratings, median per model, gasoline (fuel types X and Z)",

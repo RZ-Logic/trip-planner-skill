@@ -45,8 +45,9 @@ def st_at(poly, f, sid, kw=150.0, ports=4):
             "l2_num": 0, "status": "E", "source": "NLR"}
 
 
-def real_ev(fracs_for_km):
-    """An ev_charging module whose plan_charging is the real one, with stations at fracs_for_km(route_km)."""
+def real_ev(fracs_for_km, near=()):
+    """An ev_charging module whose plan_charging is the real one, with stations at fracs_for_km(route_km) and the
+    stations of near listed around the destination."""
     m = types.ModuleType("ev_charging")
     m.car_profile = ev.car_profile
     m.temp_factor = ev.temp_factor
@@ -55,7 +56,7 @@ def real_ev(fracs_for_km):
         o = dict(opts or {})
         o["stations"] = [st_at(poly, f, "S%d" % round(f * 100)) for f in fracs_for_km(km)]
         o["stations_source"] = "NLR test"
-        with mock.patch.object(ev, "stations_near", return_value=[]):
+        with mock.patch.object(ev, "stations_near", return_value=list(near)):
             return ev.plan_charging(poly, km, dep, car, soc, t, w, o)
     m.plan_charging = pc
     return m
@@ -161,8 +162,8 @@ class ReturnPlanTest(unittest.TestCase):
     the energy for pricing."""
 
     def plan(self, ports=4):
-        sts = [tev.nst(100, ports=ports), tev.nst(250, ports=ports)]
-        r, w = tev.plan_st(sts, 400, ev.car_profile("generic"), 0.9, return_trip=True, near=[])
+        sts = [tev.nst(115, ports=ports), tev.nst(287, ports=ports)]
+        r, w = tev.plan_st(sts, 460, ev.car_profile("generic"), 0.9, return_trip=True, near=[])
         return r, r["return_plan"]
 
     def test_plan_starts_from_the_advised_charge(self):
@@ -227,8 +228,8 @@ class StretchChargeTest(unittest.TestCase):
     ev.json max_soc_stretch) and a note; when even that fails the advice is Level 2, since more charge at departure
     would not help after a stop."""
 
-    def plan(self, kms, temp=15.0, soc=0.9):
-        return tev.plan_st([tev.nst(k) for k in kms], 400, ev.car_profile("generic"), soc, temp=temp, near=[])
+    def plan(self, kms, temp=15.0, soc=0.9, route_km=400):
+        return tev.plan_st([tev.nst(k) for k in kms], route_km, ev.car_profile("generic"), soc, temp=temp, near=[])
 
     def test_gap_after_a_stop_is_bridged_above_80(self):
         r, w = self.plan([100, 240, 370], temp=-15)
@@ -239,7 +240,7 @@ class StretchChargeTest(unittest.TestCase):
         self.assertFalse(any("leave with more charge" in x for x in w), w)
 
     def test_mild_gap_needs_only_a_little_more(self):
-        r, w = self.plan([100, 280], temp=5)
+        r, w = self.plan([115, 323], temp=5, route_km=460)
         self.assertTrue(r["feasible"], w)
         self.assertGreater(r["stops"][0]["depart_soc"], 0.80)
         self.assertLess(r["stops"][0]["depart_soc"], 0.85)
@@ -486,12 +487,12 @@ class ParkRideRateTest(tcp.CarCase):
 
 class ReturnStretchNoteTest(unittest.TestCase):
     """Follow-up to ev-vehicles-5 and ev-vehicles-3: a drive back that can be planned only by charging above 80%
-    says so in the Return trip note and under the CHARGING 'drive back from' line (generic EV, 420 km, chargers
-    at km 160, 180 and 280, -5 C: the way there stays within 80%, the way back needs about 93% at one stop)."""
-    KMS = (160, 180, 280)
+    says so in the Return trip note and under the CHARGING 'drive back from' line (generic EV, 484 km, chargers
+    at km 184, 207 and 322, -5 C: the way there stays within 80%, the way back needs about 93% at one stop)."""
+    KMS = (184, 207, 322)
 
     def test_return_note_names_the_charge_above_80(self):
-        r, w = tev.plan_st([tev.nst(k, off_deg=0.0) for k in self.KMS], 420, ev.car_profile("generic"), 0.9,
+        r, w = tev.plan_st([tev.nst(k, off_deg=0.0) for k in self.KMS], 484, ev.car_profile("generic"), 0.9,
                            temp=-5, near=[], return_trip=True)
         rp = r["return_plan"]
         self.assertTrue(r["feasible"] and rp["feasible"], w)
@@ -509,8 +510,8 @@ class ReturnStretchNoteTest(unittest.TestCase):
         o, d = InfeasibleRouteTest.O, InfeasibleRouteTest.D
 
         def get_routes(o_, d_, depart, opts, warnings, arrive_at=None):
-            return [tdp.fake_retime(tdp.make_route("fastest", o, d, 420.0, 4.5 * 3600), depart, opts)]
-        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: [k / 420. for k in self.KMS])}):
+            return [tdp.fake_retime(tdp.make_route("fastest", o, d, 484.0, 5 * 3600), depart, opts)]
+        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: [k / 484. for k in self.KMS])}):
             sys.modules["drive_route"].get_routes = get_routes
             res = dp.plan(tdp.args_for("--origin", "%f,%f" % o, "--dest", "%f,%f" % d, "--weather", "clear",
                                        "--temp-c", "-5", "--incidents", "off", "--depart", "2026-10-16 08:00",
@@ -531,11 +532,11 @@ class ReturnStretchNoteTest(unittest.TestCase):
 
 class ReturnNeedTemperatureTest(unittest.TestCase):
     """Follow-up to ext-13: whether a round trip's drive back needs charging is decided at the drive back's own
-    forecast temperature (IONIQ 5, 110 km, --soc 90, 3 C out and -7 C back: the 54% on arrival covers the drive
+    forecast temperature (IONIQ 5, 128 km, --soc 90, 3 C out and -7 C back: the 54% on arrival covers the drive
     back at 3 C, not at -7 C with the 20% reserve below 0 C)."""
     O, D = InfeasibleRouteTest.O, InfeasibleRouteTest.D
 
-    def plan(self, t_back, fracs=(0.5,)):
+    def plan(self, t_back, fracs=(0.5,), near=(), km=128.0, soc=90):
         temps = []
 
         def weather_points(points, tzname, warnings, today=None):
@@ -544,13 +545,14 @@ class ReturnNeedTemperatureTest(unittest.TestCase):
                     "forecast": True, "days_out": 0}
 
         def get_routes(o_, d_, depart, opts, warnings, arrive_at=None):
-            return [tdp.fake_retime(tdp.make_route("fastest", self.O, self.D, 110.0, 3600), depart, opts)]
-        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: list(fracs))}),                 mock.patch.object(dp, "weather_points", weather_points):
+            return [tdp.fake_retime(tdp.make_route("fastest", self.O, self.D, km, 4200), depart, opts)]
+        with tdp.Env(), mock.patch.dict(sys.modules, {"ev_charging": real_ev(lambda km: list(fracs), near)}), \
+                mock.patch.object(dp, "weather_points", weather_points):
             sys.modules["drive_route"].get_routes = get_routes
             res = dp.plan(tdp.args_for(
                 "--origin", "%f,%f" % self.O, "--dest", "%f,%f" % self.D, "--weather", "auto", "--incidents", "off",
                 "--depart", "2026-10-16 08:00", "--park-and-ride", "off", "--round-trip", "--stay-hours", "3",
-                "--transponder", "--vehicle", "ev", "--ev-model", "ioniq5", "--soc", "90"))
+                "--transponder", "--vehicle", "ev", "--ev-model", "ioniq5", "--soc", str(soc)))
             text = dp.render(res)
         self.assertGreaterEqual(len(temps), 2, temps)
         return res, text
@@ -562,8 +564,15 @@ class ReturnNeedTemperatureTest(unittest.TestCase):
         self.assertGreaterEqual(cr["arrive_soc"], 0.20 - 0.005)
         self.assertGreater(ch["return_soc_needed"], ch["arrive_soc"])
         self.assertFalse(any("no charging is needed for the return" in n for n in ch["notes"]), ch["notes"])
-        self.assertTrue(any(n.startswith("Return trip") and "-7 C" in n for n in ch["notes"]), ch["notes"])
+        note = [n for n in ch["notes"] if n.startswith("Return trip") and "-7 C" in n]
+        self.assertEqual(len(note), 1, ch["notes"])
         self.assertIn("leave the destination with %d%%" % round(ch["return_soc_needed"] * 100), text)
+        self.assertEqual(ch["dest_chargers"], [])   # no charger is listed there, so nobody is sent to one
+        self.assertIn("%: stop on the way back as planned above", note[0])
+        library = ev.norm_nlr(tev.l2rec(9, "Library", *self.D))
+        ch = self.plan(-7.0, near=[library], km=20.0, soc=26)[0]["charging"]   # low on arrival: the list is read
+        self.assertEqual([c["name"] for c in ch["dest_chargers"]], ["Library"])
+        self.assertTrue(any("%: charge at the destination, or stop on the way back" in n for n in ch["notes"]), ch["notes"])
 
     def test_same_temperature_needs_no_charging(self):
         res, text = self.plan(3.0)
@@ -594,10 +603,10 @@ class AwdWordTest(unittest.TestCase):
         self.assertEqual((got["city"], got["hwy"]), (15.3, 16.9))
         got, w = self.look("2024 Tesla Model Y AWD")
         self.assertFalse(any("Performance" in n for n in got["variant_names"]), got["variant_names"])
-        self.assertEqual((got["city"], got["hwy"]), (17.2, 18.5))
+        self.assertEqual((got["city"], got["hwy"]), (17.0, 18.8))   # one listed car, no mix of two
         got, w = self.look("2025 Ford Mustang Mach-E AWD")
         self.assertFalse(any("GT" in n or "Rally" in n for n in got["variant_names"]), got["variant_names"])
-        self.assertEqual((got["city"], got["hwy"]), (20.2, 22.2))
+        self.assertEqual((got["city"], got["hwy"]), (21.4, 23.2))   # the 380 km Standard Range AWD, the shorter
 
     def test_plain_rows_join_the_dual_motor_trims(self):
         got, w = self.look("2022 Tesla Model S Long Range AWD")
@@ -631,12 +640,12 @@ class SkipNextStopTest(unittest.TestCase):
         return [s["name"] for s in r["stops"]], r["extra_s"] / 60.0
 
     def test_skip_never_makes_the_plan_slower(self):
-        names, mins = self.plan("equinox", 700, [(140, 350.0, 1), (281, 62.5, 2), (495, 180.0, 2), (79, 150.0, 2),
-                                                 (88, 100.0, 2)], 0.8)
-        self.assertEqual(names, ["S79", "S281", "S495"])
+        names, mins = self.plan("equinox", 815, [(163, 350.0, 1), (327, 62.5, 2), (577, 180.0, 2), (92, 150.0, 2),
+                                                 (103, 100.0, 2)], 0.8)
+        self.assertEqual(names, ["S92", "S327", "S577"])
         self.assertLess(mins, 93.0)
-        names, mins = self.plan("niro", 400, [(144, 100.0, 4), (210, 62.5, 2), (347, 150.0, 8), (48, 350.0, 8)], 0.9)
-        self.assertEqual(names, ["S144", "S210"])
+        names, mins = self.plan("niro", 467, [(168, 100.0, 4), (245, 62.5, 2), (405, 150.0, 8), (56, 350.0, 8)], 0.9)
+        self.assertEqual(names, ["S168", "S245"])
         self.assertLess(mins, 48.0)
 
 

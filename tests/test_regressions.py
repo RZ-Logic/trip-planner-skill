@@ -624,7 +624,7 @@ class FareRegressions(unittest.TestCase):
         class Net:
             fares, fare_urls, stop_zone = {}, {}, [""]
         flat = self.region["flat_fares"]
-        for agency, card, tap in (("MiWay", 3.5, 4.5), ("Brampton Transit", 3.55, 4.75), ("TTC", 3.3, 3.3),
+        for agency, card, tap in (("MiWay", 3.65, 4.5), ("Brampton Transit", 3.55, 4.75), ("TTC", 3.3, 3.3),
                                   ("York Region Transit", 4.24, 4.65)):
             leg = [{"type": "ride", "feed": agency.lower(), "agency": agency, "route": "1", "route_id": "1",
                     "from": "A", "to": "B", "from_idx": 0, "to_idx": 0, "depart": 28800}]

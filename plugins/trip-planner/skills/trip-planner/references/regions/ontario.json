@@ -12,6 +12,38 @@
     "min_lon": -83.2,
     "max_lon": -74.3
   },
+  "across_border": [
+    {
+      "name": "Michigan: Detroit, Port Huron",
+      "outline_source": "OpenStreetMap relation 1428125, the Canada-US boundary in the Detroit and St. Clair Rivers (ODbL), simplified 2027-01-01; the other sides are drawn by hand on US land and water",
+      "outline": [
+        [43.1859, -82.3402], [43.1618, -82.3389], [43.0113, -82.4138], [42.9978, -82.4241], [42.9923, -82.4246], [42.9855, -82.4214],
+        [42.9774, -82.4131], [42.9668, -82.4168], [42.952, -82.4289], [42.9377, -82.4478], [42.9267, -82.4553], [42.8874, -82.4703],
+        [42.8557, -82.4683], [42.8367, -82.4727], [42.8253, -82.4789], [42.8082, -82.482], [42.8024, -82.4807], [42.7862, -82.4719],
+        [42.7624, -82.4674], [42.7334, -82.4839], [42.7184, -82.4837], [42.6996, -82.495], [42.665, -82.5105], [42.6382, -82.5097],
+        [42.6137, -82.5189], [42.6073, -82.5234], [42.5912, -82.5492], [42.5851, -82.5534], [42.5641, -82.5803], [42.5539, -82.5839],
+        [42.55, -82.5909], [42.5485, -82.6055], [42.55, -82.6108], [42.5545, -82.6167], [42.5571, -82.6239], [42.5571, -82.633],
+        [42.5549, -82.6411], [42.5415, -82.6622], [42.5334, -82.6678], [42.3734, -82.8282], [42.3498, -82.9326], [42.3456, -82.9467],
+        [42.3394, -82.9591], [42.3324, -82.9888], [42.3294, -83.019], [42.3178, -83.0633], [42.3087, -83.0795], [42.29, -83.0968],
+        [42.2601, -83.1116], [42.2387, -83.128], [42.1748, -83.1339], [42.1254, -83.1217], [42.041, -83.1497], [41.9594, -83.1126],
+        [41.5, -83.11], [41.5, -84.6], [43.6, -84.6], [43.6, -82.42]
+      ]
+    },
+    {
+      "name": "New York: Buffalo, Niagara Falls",
+      "outline_source": "OpenStreetMap relation 1428125, the Canada-US boundary in the Niagara River (ODbL), simplified 2027-01-01; the other sides are drawn by hand on US land and water",
+      "outline": [
+        [42.6925, -79.298], [42.8283, -78.9354], [42.8813, -78.9155], [42.9003, -78.9059], [42.9238, -78.9061], [42.9337, -78.9095],
+        [42.9471, -78.9192], [42.956, -78.9327], [42.9579, -78.9618], [42.9688, -78.975], [42.9853, -79.0117], [42.9948, -79.0202],
+        [43.0163, -79.0234], [43.0292, -79.0118], [43.0472, -79.0053], [43.056, -78.9996], [43.0659, -79.0074], [43.0778, -79.0741],
+        [43.0816, -79.0754], [43.0885, -79.0698], [43.0913, -79.0662], [43.1071, -79.0579], [43.1139, -79.0601], [43.1203, -79.0696],
+        [43.1294, -79.0541], [43.1351, -79.0495], [43.1384, -79.0437], [43.1437, -79.0423], [43.1493, -79.0428], [43.1624, -79.0466],
+        [43.1676, -79.0511], [43.1739, -79.0533], [43.1841, -79.0527], [43.2002, -79.0487], [43.2103, -79.0566], [43.2235, -79.053],
+        [43.2391, -79.0558], [43.2488, -79.0547], [43.2547, -79.0559], [43.2624, -79.0704], [43.4505, -79.2007], [43.45, -74.3],
+        [41.6, -74.3], [41.6, -80.6], [42.2, -80.6]
+      ]
+    }
+  ],
   "pickup_wait_min": 8,
   "notes_file": "ontario.md",
   "verified": "2026-10-10",
@@ -765,7 +797,7 @@
       "id": "via",
       "name": "VIA Rail",
       "urls": ["https://www.viarail.ca/sites/all/files/gtfs/viarail.zip", "https://files.mobilitydatabase.org/mdb-735/latest.zip"],
-      "notes": "One trip per train number, fixed days, calendar 2024-2030: it does not show holiday or seasonal changes (Corridor changes from 2026-10-25, file ends 2026-12-17). VIA runs its normal timetable on holidays. Fares are dynamic; book on viarail.ca.",
+      "notes": "One trip per train number, fixed days, calendar 2024-2030: it does not show holiday or seasonal changes, so check the train on viarail.ca. VIA runs its normal timetable on holidays. Fares are dynamic; book on viarail.ca.",
       "bbox": {
         "min_lat": 40.74,
         "max_lat": 47.68,
@@ -802,7 +834,7 @@
       "id": "flixbus",
       "name": "FlixBus",
       "urls": ["https://gtfs.gis.flix.tech/gtfs_generic_us.zip"],
-      "notes": "North American FlixBus/Greyhound feed with times in UTC (the script converts). Ontario: Toronto-London-Sarnia, Toronto-Niagara, Toronto-Kingston-Ottawa, Toronto-Muskoka-North Bay, Toronto-Collingwood/Blue Mountain-Owen Sound, Peterborough. Sauble/Southampton/Port Elgin only until 2026-10-19; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book on flixbus.ca.",
+      "notes": "North American FlixBus/Greyhound feed with times in UTC (the script converts). Ontario: Toronto-London-Sarnia, Toronto-Niagara, Toronto-Kingston-Ottawa, Toronto-Muskoka-North Bay, Toronto-Collingwood/Blue Mountain-Owen Sound, Peterborough. Sauble/Southampton/Port Elgin in summer only; Blue Mountain ski trips 2026-12-07 to 2027-03-21. Prices vary; book on flixbus.ca.",
       "bbox": {
         "min_lat": 40.6,
         "max_lat": 46.52,
@@ -1061,7 +1093,7 @@
       "id": "kingston",
       "name": "Kingston Transit",
       "urls": ["https://api.cityofkingston.ca/gtfs/gtfs.zip", "https://files.mobilitydatabase.org/mdb-733/latest.zip"],
-      "notes": "Holidays encoded (Sunday schedule). Trips only run to 2026-12-20 in the current file.",
+      "notes": "Holidays encoded (Sunday schedule).",
       "bbox": {
         "min_lat": 44.16,
         "max_lat": 44.28,
@@ -2560,7 +2592,8 @@
       "id": "grey-transit-route-5",
       "name": "Grey Transit Route 5, Owen Sound - Shallow Lake - Hepworth - Wiarton",
       "holiday_service": "as_feed",
-      "notes": "Mon-Fri only, 3 round trips; seat must be reserved online (greytransitroute.com) or by phone 226-910-1001, paid by card when booking. Funded to 2026-12-31 (2027 depends on the Grey County budget), so the feed ends then. Holidays: no service 2026-10-12 and 2026-12-25 (published); 2026-12-28 (Boxing Day observed) also coded as no service, which is an assumption. Galaxy Centre stop starts 2026-10-14; before that the same trips skip it. Southbound trips do not stop at Wiarton Foodland.",
+      "ended_note": "The bus may still run: phone 226-910-1001 before relying on it.",
+      "notes": "Mon-Fri only, 3 round trips; seat must be reserved online (greytransitroute.com) or by phone 226-910-1001, paid by card when booking. The timetable here ends 2026-12-31, the last date the county has published. The bus may still run after that: phone 226-910-1001 (Mon-Fri 09:00-16:00) and get a yes for your date before relying on it. Holidays: no service 2026-10-12 and 2026-12-25 (published); 2026-12-28 (Boxing Day observed) also coded as no service, which is an assumption. Galaxy Centre stop starts 2026-10-14; before that the same trips skip it. Southbound trips do not stop at Wiarton Foodland.",
       "source": ["https://www.grey.ca/resident-services/grey-transit-route", "https://www.grey.ca/news/transit-service-between-owen-sound-and-wiarton-returning-september-1"],
       "verified": "2026-10-10",
       "manual": {
@@ -2742,10 +2775,10 @@
       "id": "gost-guelph-owen-sound",
       "name": "GOST (Guelph Owen Sound Transportation), Guelph Central - Elora/Fergus - Owen Sound",
       "holiday_service": "as_feed",
-      "notes": "Daily, 2 round trips, regular schedule on stat holidays except Christmas Day (no service 2026-12-25). Funded only to 2026-12-31; 2027 not announced. Exact cash to the driver, no booking. Hand-entered because the city's GTFS lists the 14:30 Owen Sound departure as 02:30; do not load that GTFS alongside this feed. The 10:38 Guelph run's Williamsford 12:35 and Chatsworth 12:40 are as GOST publishes them (https://www.owensound.ca/roads-transportation/guelph-owen-sound-transportation/, checked 2026-10-19), though 9.6 km in 5 min is faster than the other runs; that trip carries a check note.",
+      "notes": "Daily, 2 round trips, regular schedule on stat holidays except Christmas Day (no service 2026-12-25). Funded to 2027-03-31; nothing is decided after that, and the partners can end it earlier on 60 days' notice, so check owensound.ca or 519-465-0783 before a trip weeks ahead. Exact cash to the driver, no booking. Hand-entered because the city's GTFS lists the 14:30 Owen Sound departure as 02:30; do not load that GTFS alongside this feed. The 10:38 Guelph run's Williamsford 12:35 and Chatsworth 12:40 are as GOST publishes them (https://www.owensound.ca/roads-transportation/guelph-owen-sound-transportation/, checked 2026-10-19), though 9.6 km in 5 min is faster than the other runs; that trip carries a check note.",
       "source": [
         "https://www.owensound.ca/roads-transportation/guelph-owen-sound-transportation/",
-        "https://www.owensound.ca/news-and-public-notices/posts/guelph-owen-sound-transportation-gost-service-to-continue-through-december-2026/"
+        "https://www.owensound.ca/roads-transportation/public-transit/guelph-owen-sound-transit-gost/"
       ],
       "verified": "2026-10-10",
       "manual": {
@@ -2757,7 +2790,7 @@
           "daily": {
             "days": "1111111",
             "start": "2026-01-01",
-            "end": "2026-12-31",
+            "end": "2027-03-31",
             "except": ["2026-12-25"],
             "extra": []
           }
@@ -10651,6 +10684,7 @@
       "contactless": null,
       "cash": 12.0,
       "currency": "CAD",
+      "pay": "cash or HSAT Smart Card only",
       "approx": "distance-based: $6 local, $12 to or from Grand Bend, $20 Sarnia or London to Goderich",
       "note": "Distance-based: $6 local, $12 long distance (Sarnia or London to Grand Bend; also Beach Bus London-Grand Bend), $20 Sarnia/London to Goderich; children 12 and under free; cash (bring exact) or HSAT Smart Card; Beach Bus is online pre-paid only. $12 used as the common long-distance fare."
     },
@@ -10659,6 +10693,7 @@
       "contactless": null,
       "cash": 12.0,
       "currency": "CAD",
+      "pay": "exact cash, or a card in the Blaise app",
       "approx": "distance-based: $6 or $12",
       "note": "Two adult fare rows, $6 and $12 (St. Marys-Stratford $6; longer trips such as London or Kitchener to Stratford likely $12); seniors/students $5/$10; exact cash (no change) or credit/debit through the Blaise Transit app. $12 used as the common long-distance fare."
     },
@@ -10672,8 +10707,9 @@
     "Parkbus": {
       "card": 90.0,
       "contactless": null,
-      "cash": 90.0,
+      "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Round-trip ticket incl. park admission, online booking only (no cash on board); adult $90, student/senior $81, child 2-12 $45; one-way not sold."
     },
     "Sarnia Transit": {
@@ -10681,6 +10717,7 @@
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash $3.25, children 12 and under free (medium confidence). Card price assumed equal to cash."
     },
     "Stratford Transit": {
@@ -10688,6 +10725,7 @@
       "contactless": null,
       "cash": 3.0,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash $3.00, day pass $7.00; weekends on-demand only. Card price assumed equal to cash."
     },
     "Blue Mountain Link (Collingwood Transit)": {
@@ -10695,20 +10733,23 @@
       "contactless": null,
       "cash": 2.25,
       "currency": "CAD",
+      "pay": "cash or an e-purse card",
       "note": "Flat $2.25 (card e-purse or on board); child 5 and under free; monthly pass $41; no transfers to/from Colltrans in-town routes."
     },
     "Grey Transit Route": {
       "card": 5.0,
       "contactless": null,
-      "cash": 5.0,
+      "cash": null,
       "currency": "CAD",
-      "note": "Adult $5.00, senior/student $4.50; paid by credit/debit when reserving online or by phone (cash not listed), so 'cash' just mirrors the fare."
+      "pay": "card when you reserve, online or by phone",
+      "note": "Adult $5.00, senior/student $4.50; paid by credit/debit when reserving online or by phone (cash not listed)."
     },
     "GOST (Guelph Owen Sound Transportation)": {
       "card": null,
       "contactless": null,
       "cash": 20.0,
       "currency": "CAD",
+      "pay": "exact cash only",
       "approx": "zone fare: $5 to $20 by distance",
       "note": "Zone fares $5-$20, exact cash only; $20 is Guelph or Elora/Fergus to Owen Sound (the common long trip); shorter hops cost less."
     },
@@ -10717,6 +10758,7 @@
       "contactless": null,
       "cash": 6.0,
       "currency": "CAD",
+      "pay": "exact cash or LINX card only",
       "approx": "zone fare: $2, $4 or $6 cash, 10% less by LINX card",
       "note": "Zone fares $2/$4/$6 exact cash, LINX card 10% off; $6 is Barrie Allandale GO to Wasaga (Route 2). Route 4 has its own entry ($2)."
     },
@@ -10725,6 +10767,7 @@
       "contactless": null,
       "cash": 2.0,
       "currency": "CAD",
+      "pay": "exact cash or LINX card only",
       "note": "Route 4 Collingwood-Wasaga: $2 exact cash (one zone); LINX card 10% off, from the Simcoe County Linx entry."
     },
     "Owen Sound Transit": {
@@ -10732,6 +10775,7 @@
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "exact cash",
       "note": "Exact cash $3.25; day pass $9. No service Sundays or stat holidays."
     },
     "Huntsville Transit": {
@@ -10739,6 +10783,7 @@
       "contactless": null,
       "cash": 2.75,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Adult cash 2.75 (exact change assumed); 11-ride pass 27.50, monthly 57; student 1.50; Corridor 11 and Blaise passes not valid"
     },
     "Corridor 11 Bus": {
@@ -10746,6 +10791,7 @@
       "contactless": null,
       "cash": 15.0,
       "currency": "CAD",
+      "pay": "cash, or a card in the Blaise app",
       "approx": "distance-based: $5 to $20 by town pair",
       "note": "Distance-based cash fare; 15 is Bracebridge-Orillia or Huntsville-Gravenhurst/Kilworthy/Washago. Others: within a town or adjacent towns 5 (Gravenhurst-Bracebridge, Washago-Orillia, Huntsville-Port Sydney), Huntsville-Bracebridge or Gravenhurst-Orillia 10, Huntsville-Orillia 20. Pre-booked round trips are cheaper (Huntsville-Orillia 30). Cash to driver or prepay by card in Blaise."
     },
@@ -10754,6 +10800,7 @@
       "contactless": null,
       "cash": 2.5,
       "currency": "CAD",
+      "pay": "exact cash, waveCARD or easyPASS",
       "note": "Adult 2.50 exact cash (no change) or waveCARD/easyPASS tap card; student/senior 2.00; 5 and under free"
     },
     "Orillia Transit": {
@@ -10761,6 +10808,7 @@
       "contactless": null,
       "cash": 2.0,
       "currency": "CAD",
+      "pay": "exact cash or a cOnnect pass",
       "note": "Exact cash 2.00 or cOnnect pass; reduced fares until 2027-03-31"
     },
     "Barrie Transit": {
@@ -10768,21 +10816,24 @@
       "contactless": null,
       "cash": 3.5,
       "currency": "CAD",
-      "note": "Adult cash 3.50, senior 3.00, 12 and under free (directory listing, medium confidence)"
+      "pay": "exact cash, Barrie ride card or HotSpot app",
+      "note": "Adult 3.50 (barrie.ca, read 2027-01-01): exact cash, ride card or the HotSpot app; senior 3.00, 12 and under free (directory listing, medium confidence)"
     },
     "Midland Transit": {
       "card": null,
       "contactless": null,
       "cash": 3.25,
       "currency": "CAD",
+      "pay": "cash",
       "note": "Mid-Pen Transit adult 3.25, senior 2.75, 6 and under free (2025 directory listing, medium confidence)"
     },
     "Megabus (Coach Canada)": {
       "card": 29.99,
       "contactless": null,
-      "cash": 29.99,
+      "cash": null,
       "currency": "CAD",
-      "note": "Dynamic online fares, no cash on board (cash value repeats the online fare). Most common sampled fare Toronto-Kingston CA$29.99 (range 14.99-59.99); Toronto-Ottawa 29.99-49.99; Toronto-Brockville 29.99-79.99; 2711 from Mississauga/Pearson/Yorkdale: Port Hope 35.99-39.99, Trenton 42.99-49.99, Belleville 44.99-49.99, Napanee/Kingston 50.00-64.99. Sampled 2026-10-10 for Oct 14-18 travel."
+      "pay": "online booking only",
+      "note": "Dynamic online fares, no cash on board. Most common sampled fare Toronto-Kingston CA$29.99 (range 14.99-59.99); Toronto-Ottawa 29.99-49.99; Toronto-Brockville 29.99-79.99; 2711 from Mississauga/Pearson/Yorkdale: Port Hope 35.99-39.99, Trenton 42.99-49.99, Belleville 44.99-49.99, Napanee/Kingston 50.00-64.99. Sampled 2026-10-10 for Oct 14-18 travel."
     },
     "MTO Wolfe Island Ferry": {
       "card": 0,
@@ -10796,6 +10847,7 @@
       "contactless": null,
       "cash": 2.5,
       "currency": "CAD",
+      "pay": "exact cash or a prepaid ticket",
       "note": "adult exact cash, no change; senior/youth CA$2.00; prepaid tickets and passes"
     },
     "Brockville Transit": {
@@ -10803,6 +10855,7 @@
       "contactless": null,
       "cash": 2.75,
       "currency": "CAD",
+      "pay": "exact cash or an e-purse card",
       "note": "exact cash; e-purse stored-value cards from City Hall; River Route CA$5.00; under 14 free"
     },
     "Peterborough Transit": {
@@ -10810,6 +10863,7 @@
       "contactless": null,
       "cash": 3.5,
       "currency": "CAD",
+      "pay": "cash or the HotSpot app",
       "note": "single; two-ride CA$7.00; HotSpot app accepted; children 12 and under free; transfers valid 90 min"
     },
     "WEGO (Niagara Parks)": {
@@ -10817,6 +10871,7 @@
       "contactless": null,
       "cash": 16.0,
       "currency": "CAD",
+      "pay": "buy the pass online or at a Niagara Parks Welcome Centre",
       "note": "WEGO 24-hour pass, adult CAD 16 (child 3-12 CAD 12; 48-hour CAD 20/16); one pass covers 602 Blue, 603 Green and 604 NOTL shuttle, so a 603 plus 604 trip costs one pass, not two; buy online at niagaraparks.com/wego or at Niagara Parks Welcome Centres (Floral Clock, Fort George); not in the Transit app; on-board sale unconfirmed"
     },
     "Ride Norfolk": {
@@ -10824,6 +10879,7 @@
       "contactless": null,
       "cash": 15.0,
       "currency": "CAD",
+      "pay": "exact cash, Ride Norfolk ticket or Blaise app",
       "note": "Brantford route one way, adult CAD 15 (senior/youth CAD 10); exact cash, Ride Norfolk tickets or the Blaise app at the same price; booking required"
     },
     "Niagara Region Transit 602": {
@@ -10845,6 +10901,7 @@
       "contactless": null,
       "cash": 20.0,
       "currency": "CAD",
+      "pay": "exact cash only",
       "approx": "distance-based: $5 to $20",
       "note": "Route 4 fares depend on distance, $5 to $20, exact cash only (card and app payment are planned for 2026 but not live). Official table: Sarnia (Bayside or Lambton Mall) to London (Woodward/Oxford, YMCA Waterloo St, Fanshawe College) $20; Sarnia-Komoka $15; Sarnia to Adelaide-Metcalfe, Strathroy or Mount Brydges $10; Bayside-Lambton Mall $5; Adelaide-Metcalfe, Strathroy or Mount Brydges to London $10; those three with each other or to Komoka $5; Komoka-London $5; within London $5. $20 is the full Sarnia-London run, so short hops are overstated."
     },
@@ -10853,6 +10910,7 @@
       "contactless": 26.99,
       "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Online only; prices vary by date and demand (no cash on board). Most common sampled adult one-way CA$26.99 for both Toronto-Wellington Rd and Toronto-Western, either direction (range 9.99-48.99; $1 promo seats seen; Thanksgiving weekend 33.99-48.99; Tue/Wed often 24.99-29.99). Sampled 2026-10-10 for 2026-10-11..10-26 and dates to 2027-01-05."
     },
     "Onex": {
@@ -10860,6 +10918,7 @@
       "contactless": 26.99,
       "cash": null,
       "currency": "CAD",
+      "pay": "online booking only",
       "note": "Online only; prices vary by date, time and demand (Flex fare shown; Premium refundable fare is about $7 more). Most common sampled one-way Flex fare 2026-10-11..10-26: Toronto/Pearson/Mississauga-London $26.99 (range 24.99-42.99), London-Toronto $26.99 (22.99-36.99), Pearson-Toronto Downtown $24.99, Brampton/Toronto-Kingston $28.99 (to 44.99), -Ottawa $34.99 (to 50.99), Ottawa-Toronto area $22.99, Kingston-Toronto area $16.99, Toronto/Pearson-Niagara Falls ON $31.99, -Buffalo Airport $39.99-45.99; Jan-Feb 2027 London trips mostly $24.99. Whether HST or booking fees are added at checkout was not checked."
     }
   },
@@ -11113,7 +11172,7 @@
         }
       ],
       "taxi_rate": null,
-      "note": "End of Grey Transit Route 5; no Uber; Owen Sound taxis come out for Sauble (11 km from Hepworth) or Lion's Head (35 km from Wiarton), book ahead."
+      "note": "End of Grey Transit Route 5, which is not confirmed after 2026-12-31 (it may still run: phone 226-910-1001 first); no Uber; Owen Sound taxis come out for Sauble (11 km from Hepworth) or Lion's Head (35 km from Wiarton), book ahead."
     },
     {
       "name": "Sauble Beach",
@@ -11435,7 +11494,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11445,10 +11504,10 @@
       ],
       "taxi_rate": {
         "base": 4.0,
-        "per_km": 1.8,
+        "per_km": 1.7,
         "min_fare": 10.0
       },
-      "note": "No Uber; County-backed Uride app as alternative. Taxi rate fitted to the 2023 by-law maximum fares (approx). 2026 county taxi schedule: Belleville VIA $70, Kingston $150, $1.60/km beyond listed points."
+      "note": "No Uber; County-backed Uride app as alternative. Taxi rate fitted to the county's 2026 maximum fares from Picton (approx)."
     },
     {
       "name": "Sandbanks Provincial Park",
@@ -11460,7 +11519,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11469,10 +11528,11 @@
         }
       ],
       "taxi_rate": {
-        "base": 12.0,
-        "per_km": 1.0
+        "base": 4.0,
+        "per_km": 1.7,
+        "min_fare": 10.0
       },
-      "note": "No transit into the park; pre-book the return taxi (Picton to gates max CA$35.20)."
+      "note": "No transit into the park; pre-book the return taxi (maximum CA$30 from Picton to the gate; a pickup at the park adds that CA$30 to the fare)."
     },
     {
       "name": "Wellington (Prince Edward County)",
@@ -11484,7 +11544,7 @@
         {
           "name": "The Taxi Guy",
           "phone": "613-403-2766",
-          "note": "PEC by-law maximums from Picton (2023, incl. HST): Bloomfield 17.60, Lake on the Mountain 19.80, Glenora Ferry 16.50, Wellington 30.80, Sandbanks gates 35.20, Sandbanks store/campsites 55.00, Belleville 58.30-60.50, Trenton 77.00, Kingston 121.00; beyond listed points 1.60/km"
+          "note": "PEC by-law maximums for a pickup in Picton (2026, unchanged for 2027): within Picton 10, Bloomfield 20, Glenora Ferry 20, Lake on the Mountain 25, Sandbanks gate 30, Wellington 35, Consecon 60, downtown Belleville 60, Belleville VIA 70, Napanee 75, Trenton 80, Kingston 150; beyond listed points 1.60/km more. A pickup outside Picton adds the Picton fare to that pickup, so ask for the total when booking"
         },
         {
           "name": "Button's Shuttle Service",
@@ -11493,10 +11553,11 @@
         }
       ],
       "taxi_rate": {
-        "base": 12.0,
-        "per_km": 1.0
+        "base": 4.0,
+        "per_km": 1.7,
+        "min_fare": 10.0
       },
-      "note": "No Uber; PEC taxis come from Picton (Picton to Wellington max CA$30.80)."
+      "note": "No Uber; PEC taxis come from Picton (maximum CA$35 from Picton; a pickup in Wellington adds that CA$35 to the fare)."
     },
     {
       "name": "Belleville",

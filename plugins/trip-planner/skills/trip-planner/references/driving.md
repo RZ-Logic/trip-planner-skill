@@ -20,7 +20,7 @@ python3 scripts/drive_plan.py --origin "ORIGIN" --dest "DESTINATION" --depart "Y
 
 | Option | Use |
 |---|---|
-| `--depart`, `--arrive-by` | leave at a time (`now` works), or be at the door by a deadline |
+| `--depart`, `--arrive-by` | leave at a time (`now` works), or be at the door by a deadline; give one, not both |
 | `--tz America/Winnipeg` | the time zone for the times you give and see, for an origin outside the region files (default America/Toronto; a WARNING says when it was assumed). Arrival and parking times stay on the origin's clock; the 407 rate band and the city traffic rows are read on Toronto time |
 | `--stay-hours N`, `--leave-at HH:MM` | how long the car is parked (default 2 h), or when you leave (on the trip day); prices parking and times the return |
 | `--round-trip` | also prices the drive back after the stay (407 direction and time band change the toll) |
@@ -31,7 +31,7 @@ python3 scripts/drive_plan.py --origin "ORIGIN" --dest "DESTINATION" --depart "Y
 | `--save-car`, `--forget-car`, `--no-saved-car` | keep the car for later runs, delete it, or ignore it once. The file is `%APPDATA%/trip-planner/car.json` on Windows and `~/.config/trip-planner/car.json` elsewhere; `TRIP_PLANNER_CONFIG` overrides it (a path ending in `.json` is the file, anything else a folder). Printed paths show the home folder as `~` |
 | `--car-class`, `--l-per-100km`, `--vehicle hybrid\|diesel` | fuel use without a lookup (default small SUV, NRCan medians); `--l-per-100km` wins over everything |
 | `--fuel-price 1.85` | override the Ontario survey price ($/L) |
-| `--ev-model NAME --soc 80` | EV presets: ioniq5, ev9, equinox, model-y, model-3, niro, mach-e, leaf (2026, NACS), leaf-plus (2019 to 2025, 62 kWh), leaf-40 (2018 to 2025, 40 kWh), generic. `--car` picks the LEAF preset by model year and trim; a 2011 to 2017 LEAF uses leaf-40 with its own 24 or 30 kWh pack, with a WARNING. A `--car` whose NRCan range and rating imply a battery more than 10% smaller than its preset's gets that smaller battery, with a WARNING. `--battery-kwh`, `--max-dc-kw`, `--kwh-per-100km`, `--nacs-adapter` override |
+| `--ev-model NAME --soc 80` | EV presets: ioniq5, ev9, equinox, model-y, model-3, niro, mach-e, leaf (2026, NACS), leaf-plus (2019 to 2025, 62 kWh), leaf-40 (2018 to 2025, 40 kWh), generic. `--car` picks the LEAF preset by model year and trim; a 2011 to 2017 LEAF uses leaf-40 with its own 24 or 30 kWh pack, with a WARNING. A `--car` whose NRCan range and rating imply a battery more than 10% smaller than its preset's gets that smaller battery, and one without a preset gets the battery they imply, larger or smaller, with a WARNING. A Tesla without a preset has a NACS plug, and so do the 2026 IONIQ 5, IONIQ 9 and EV9 and the 2025 EV6; for other cars without a preset a WARNING names the plug assumed (CCS). `--battery-kwh`, `--max-dc-kw`, `--kwh-per-100km` override; `--nacs-adapter` means you carry the adapter for the other plug (NACS for a CCS car, CCS for a NACS car) |
 | `--max-walk-m 800`, `--height-m 2.1` | parking walk limit; garage clearance |
 | `--park-and-ride auto\|on\|off` | also check driving to a station and taking transit (auto: GTHA destinations only, downtown Toronto or parking over $15 for the stay, a checked price when #1's has a check line; on: any destination) |
 | `--weather auto\|clear\|rain\|snow`, `--temp-c` | auto uses the Open-Meteo forecast (16 days), else month normals |
@@ -45,17 +45,18 @@ Addresses work like `trip_hubs.py` (the same `ADDRESS NOT PRECISE` rule). Pass `
 
 1. `DRIVE`, `ROUTING`: the trip, and how times were made. **Read the ROUTING line before you quote
    a time.** "Valhalla free-flow times x time-of-day traffic" means a model, not live traffic. Only
-   "TomTom live traffic" is traffic-aware. With the model, tell the user to check Google Maps' live
+   "TomTom live traffic" is what is on the road now; "TomTom typical traffic for the time of the trip,
+   not live" is what TomTom expects at another hour. With the model, tell the user to check Google Maps' live
    time before leaving.
-2. `ROUTES`: A is the fastest, then the toll-free route when A has tolls, sometimes a third
-   alternative. Each route shows:
+2. `ROUTES`: A is the fastest, then the toll-free route when A has tolls ("without 407" when it still
+   pays a toll, on a round trip also one on the way back), sometimes a third alternative. Each route shows:
    - "about X": the typical time;
    - "allow Y": a conservative planning allowance for a deadline (modelled, not a measured on-time
      rate);
    - the 407 ETR entry and exit, direction, time band and price, both with and without a transponder;
    - border bridge tolls;
    - an "unpriced toll" note when the engine reports tolls this planner does not price;
-   - fuel or energy, and the total.
+   - fuel or energy, and the sum "fuel and tolls" ("energy and tolls" for an EV). Parking is not in it.
 3. `TRADE-OFF`: **one recommendation** at the user's value of time, with minutes and dollars.
    Quote both, with their basis:
    - leaving at a time: "the 407 saves N min for $X": typical driving minutes;
@@ -63,16 +64,19 @@ Addresses work like `trip_hubs.py` (the same `ADDRESS NOT PRECISE` rule). Pass `
      the difference in leave-by times, which use the planning allowance, not a shorter drive;
    - arrive-by round trip: a combined figure, a later leave-by plus the drive back, as the output says.
 
-   The user can then decide whether the time is worth the money. A route whose charging stops cannot
-   be planned (or whose drive back cannot) is not recommended when another route's can; `WARNINGS`
-   names it.
+   The user can then decide whether the time is worth the money. A route whose charging stops cannot be planned (or
+   whose drive back cannot) is not recommended when another route's can, nor is one whose leave-by time has passed
+   while another's has not; `TRADE-OFF` says why it is ruled out and what the route left costs over it. When every
+   leave-by time has passed, `TRADE-OFF` takes the route that arrives first, and `WARNINGS` gives the latest leave-by
+   time and how late each route would be if you leave now.
 4. `ARRIVAL`: the leave-by time (arrive-by mode), or the expected arrival. Both include parking
    search, the walk to the door and any charging. Planning uses the "allow" time plus 5 minutes spare.
 5. `PARKING`: up to five options in the text (eight in `--json`), ordered by stay fit, walk limit and
    verification tier, then price within the tier (see Parking below). The first lot is the best
    supported option, not proof of the lowest price. Read the source tag on each:
    - "official": city open data.
-   - "curated": a hand-checked list of tourist spots with 2026 rates and seasons.
+   - "curated": a hand-checked list of tourist spots with rates and seasons. A price from an earlier year
+     says so ("2026 rates; check the 2027 rates") and gets a check line.
    - "osm": OpenStreetMap tags; a "free" there is unverified.
    - "stale": prices from data over two years old, such as Toronto's Green P carparks from 2019.
 
@@ -91,7 +95,7 @@ Addresses work like `trip_hubs.py` (the same `ADDRESS NOT PRECISE` rule). Pass `
 7. `CHARGING` (EV only): the starting charge ("assumed", with a WARNING, when `--soc` is not given:
    90%), then stops with network, power, charge from and to, minutes and estimated cost. It also
    gives the arrival charge, whether the drive home needs a top-up, and chargers near the
-   destination.
+   destination, or says that none is listed. "listed access" gives a charger's opening hours or limits.
 8. `INCIDENTS`: Toronto road closures along the route (City of Toronto feed). Highway closures need
    an Ontario 511 key; without one the line says to check 511on.ca.
 9. `LINKS`: navigation to the chosen parking lot, not the door: Google Maps (fastest, and with
@@ -190,6 +194,8 @@ in force on its date:
 - **Toll-free roads:** the provincial 407 East (Brock Rd to Hwy 35/115) has been free since
   2025-06-01, and Hwys 412 and 418 since 2022. An engine's old toll flag on one of these roads (named,
   east of Brock Rd) is ignored, not shown as an unpriced toll; an unnamed toll piece is still flagged.
+  The engine also marks a 400-series highway or the QEW as tolled where it meets the 407, for the 407's own
+  ramp: that flag is ignored too.
 - **Entry and exit:** taken from the route's 407 geometry, snapped to the interchange list. The
   kilometre markers are good to about 1 km. A 407 piece whose two ends snap to the same interchange is
   dropped, with no trip or camera charge (it is usually a junction ramp, but a very short real trip is
@@ -204,16 +210,22 @@ Lewiston-Queenston, Ambassador, Gordie Howe, the Detroit-Windsor Tunnel, Blue Wa
 and Ogdensburg-Prescott. A toll charged only in US dollars is converted at the Bank of Canada rate stored
 in `tolls.json` and counted in the total, marked as approximate. A crossing missing from the list is
 detected from the two ends' countries: the 30 minute allowance and a WARNING are added, the toll is not
-priced.
+priced. A toll flag on a road that has none of its own (an Ontario 400-series highway, or the crossing's
+`free_roads`, such as I-69 and I-94 at the Blue Water Bridge) and that starts or ends within 3 km of a listed
+crossing is the crossing's. `unpriced_tolls` places tolls that are named but not priced, whether or not the
+engine marks them: New York's for driving onto Grand Island on I-190.
 
 **Fuel.**
 - **Price:** the Ontario weekly fuel price survey (published Mondays), at the nearest of the survey's
   14 markets within 100 km of the origin, otherwise the Southern or Northern Ontario average. Outside
-  Ontario, pass `--fuel-price`.
+  Ontario, pass `--fuel-price`. When the survey cannot be read, the stored Ontario average is used and a
+  WARNING gives its age in weeks.
 - **Consumption:** checked in this order:
   1. `--l-per-100km`.
   2. The car's own NRCan rating, from `--car` or the saved car. When several versions of a model
-     differ, the median is used and the others are listed. With no model year, an old trim name moves
+     differ, the median is used and the others are listed. An electric car's figures come from one
+     listed version, the median by range (the shorter of two); when the ranges differ by more than 25%
+     a WARNING names them and the confidence is low. With no model year, an old trim name moves
      to the newest rating of the same car when that trim still exists ("Honda Civic Si" gives the 2026
      Civic Sedan Si). A model is matched under another make only for a distinctive name, with a
      WARNING and at most medium confidence; a one- or two-letter name never is ("2022 Honda e" gives
@@ -224,13 +236,16 @@ priced.
      "AWD" that only one of those electric trims carries picks it ("2023 Mustang Mach-E Performance AWD"
      is the GT Performance Edition). "PowerBoost" and
      "i-FORCE MAX" pick the hybrid. A word no version carries (other than a trim grade) gives at most
-     medium confidence.
+     medium confidence. For an electric car "Standard Range" (also "Std Range" or "SR") that NRCan does
+     not list means the rear-wheel-drive version of a Tesla; for another make it gives the
+     shortest-range version with low confidence.
   3. The class median from `--car-class`, or for a small SUV by default.
 
   For an electric car, `--car` gives kWh/100 km. Battery size and charging power come from the
   matching EV preset, and `--l-per-100km` is refused. When the car's NRCan range and rating imply a
-  battery more than 10% smaller than the preset's (a Standard Range or RWD trim, or an EV with no
-  preset), the battery is scaled to that, with a WARNING; charging power stays the preset's.
+  battery more than 10% smaller than the preset's (a Standard Range or RWD trim), the battery is
+  scaled to that, and an EV with no preset always gets the battery they imply, larger or smaller than
+  the generic 70 kWh, with a WARNING; charging power stays the preset's.
   `--battery-kwh` and `--max-dc-kw` override.
 
   City and highway figures are blended by the route's highway share. The result is 8% higher below
@@ -240,25 +255,30 @@ priced.
   "assumed" when it is a default.
 - **Fuel type:** cars rated on premium or diesel are priced with the survey's premium or diesel
   price.
-- **What the total includes:** fuel only, no wear.
+- **What the sum includes:** fuel and the tolls priced here; no parking, no wear.
 
 **EV charging.**
-- **Stations:** public DC fast chargers within 2 miles of the route, from the NLR (ex-NREL)
-  Alternative Fuel Stations API. That API carries the NRCan Canadian data and is queried with
-  `country=all` (US and Canada; the API default is US only). Near the destination one search returns
-  up to 200 stations, with a second DC-only search when that is cut short, so fast chargers are never
-  crowded out by closer Level 2 posts. Records are merged per site and network, so a post never shows a
-  neighbour's power. Coordinates sent to NLR are rounded to 3 decimals (about 110 m).
+- **Stations:** public DC fast chargers within 2 miles of the route, from the NLR (ex-NREL) Alternative Fuel Stations
+  API. That API carries the NRCan Canadian data and is queried with `country=all` (US and Canada; the API default is
+  US only). Near the destination one search returns up to 200 stations, with a second DC-only search when that is cut
+  short, so fast chargers are never crowded out by closer Level 2 posts. Chargers whose listed access is for one group
+  only (guests, customers, clients, employees, members, residents, students, permit holders or another make of car),
+  or that are not open to the public, are left out, on the way and near the destination; other limits and opening
+  hours are shown. Records are merged per site and network, so a post never shows a neighbour's power. Coordinates
+  sent to NLR are rounded to 3 decimals (about 110 m).
 - **Energy use:** the NRCan highway rating, adjusted for cruising speed and temperature (winter range
   loss of roughly 30 to 40% at -7 to -25 C in the model, from the CAA winter road test with CBC and
-  AAA figures).
+  AAA figures). The rating counts energy at the plug, charging losses included; the battery gives about
+  83 to 96% of it, set so that a full battery drives the car's official range. Home charging is priced on
+  the energy at the plug. A figure given with `--kwh-per-100km` is taken as what the battery gives.
 - **Charge time:** from the car's power curve factor.
-- **Stop choice:** charge only enough to reach the next good charger or the destination with a 15%
-  reserve (20% below 0 C), never above 80% when a plan exists within it. When a gap after a stop is
-  too long for 80%, stops charge up to 95% where the next leg needs it, with a note naming each such
-  stop and its charge, for a round trip's drive back too (charging above 80% is slower than the times
-  shown); when even 95% cannot bridge it, the warning says to use Level 2 on the way. A charger
-  reached within 3 points of the charge limit is never a stop.
+- **Stop choice:** charge only enough to reach the next good charger or the destination with a 15% reserve (20% below
+  0 C), never above 80% when a plan exists within it. When a gap after a stop is too long for 80%, stops charge up to
+  95% where the next leg needs it, with a note naming each such stop and its charge, for a round trip's drive back too
+  (charging above 80% is slower than the times shown); when even 95% cannot bridge it, the warning says to use Level 2
+  on the way. From a start at most 10 points above the reserve, or below it, the nearest charger in reach (at least 5%
+  on arrival) is the first stop, with a note of the charge you reach it with. A charger reached within 3 points of the
+  charge limit is never a stop, unless that short top-up is the only way on.
 - **Prices:** a station's listed price wins. Otherwise the network table is used (Ivy $0.69/kWh,
   Tesla, Electrify Canada, FLO, Petro-Canada per minute, and others; dated, mostly medium
   confidence), marked as an estimate. US networks (Electrify America, EVgo) get the generic
@@ -283,7 +303,11 @@ priced.
 - **Pricing:** each lot is priced for the actual arrival time and stay length: paid hours, free
   evenings and Sundays, daily caps, minimums, free first hours ("first hour free", "2 hours free, then
   $3/hr"; "free 24 hours on weekends" says when parking is free, not free first hours), first-hour
-  prices ("$5 1st hour, $3/hr after") within the day maximum, seasons and maximum stays. Also:
+  prices ("$5 1st hour, $3/hr after") and first blocks of any length ("First 2 hours $3.30, then $1.70
+  per half hour") within the day maximum, seasons and maximum stays. Closed times ("closed 2am-6am",
+  "no parking 7am-9am", "closed Sundays") make a lot not fit, and "except Sundays" makes those days free.
+  An evening price beside an hourly rate ("$5/hr, $10 flat 6pm-6am") leaves the day at the hourly rate,
+  each day group keeps its own maximum, and "first hour free on Sundays" applies to Sundays only. Also:
   rolling maximums (Green P "any 4 hour period" or "24 hour rolling": each block of that length costs
   at most the maximum), block prices ("$7 for 3 hours": one charge per started block; next to an hourly
   rate, "$15/24 hours" stays a cap; a stay across midnight is charged in units counted from arrival,
@@ -298,15 +322,19 @@ priced.
   for some hours ("$5 after 6pm") leaves the other hours as price unknown, not free, and a rate that
   calls every paid day free is shown as price unknown, never free. One unreadable lot is left out
   with a WARNING; the rest of its source still counts.
+- **OpenStreetMap fee conditions:** a lot tagged free except at set times (`fee:conditional`, "yes @ (Mo-Fr
+  09:00-17:00)") is not free for a stay that touches them, and a paid lot is free only when the whole stay
+  is inside its free times. The lot's note shows the condition; one the script cannot read never makes a
+  lot free (price unknown). Park-and-ride lots follow the same rule.
 - **OpenStreetMap searches** wait at most 60 s in total. After a timeout or a busy reply, later
   searches in the same run use only the disk cache.
 - **Ranking:** lots that fit the stay come first, then lots within the walk limit. Within those, by
   verification tier:
-  1. Priced lots, cheapest first, free verified lots on top. OpenStreetMap lots tagged free are
-     unverified, so they count as costing $5 for the stay; lots named after a facility say "may be for
-     facility users". An old or unverified price (osm, stale, low, Green P 2019, a past rate year)
-     ranks as if it cost 25% more, so a verified lot up to 25% dearer comes first. Totals and the
-     arrival target's price stay the real price.
+  1. Priced lots, cheapest first, free verified lots on top. OpenStreetMap lots tagged free are unverified, so they
+     count as costing $5 for the stay; lots named after a facility say "may be for facility users". An old or
+     unverified price (osm, stale, low, Green P 2019, a past rate year unless the operator's own end date is still
+     ahead) ranks as if it cost 25% more, so a verified lot up to 25% dearer comes first. Totals and the arrival
+     target's price stay the real price.
   2. Priced lots that may have closed.
   3. Facility lots tagged free.
   4. Unknown price.

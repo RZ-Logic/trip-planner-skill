@@ -50,16 +50,17 @@ def tearDownModule():
     _CLOCK.stop()
 
 
-def make_feed(path, stops, trips, stop_times, calendar=None, calendar_dates=None):
+def make_feed(path, stops, trips, stop_times, calendar=None, calendar_dates=None, modes=None):
     """stops: (id, name, lat, lon); trips: (route_id, service_id, trip_id, headsign);
-    stop_times: (trip_id, arr, dep, stop_id, seq, pickup, dropoff)."""
+    stop_times: (trip_id, arr, dep, stop_id, seq, pickup, dropoff); modes: {route_id: route_type}, 3 when left out."""
     def csv_text(header, rows):
         return "\n".join([",".join(header)] + [",".join(str(x) for x in r) for r in rows]) + "\n"
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("agency.txt", csv_text(["agency_id", "agency_name", "agency_url", "agency_timezone"],
                                           [("T", "Test Transit", "http://x", "America/Toronto")]))
         z.writestr("routes.txt", csv_text(["route_id", "agency_id", "route_short_name", "route_long_name", "route_type"],
-                                          sorted({(t[0], "T", t[0], "Route " + t[0], 3) for t in trips})))
+                                          sorted({(t[0], "T", t[0], "Route " + t[0], (modes or {}).get(t[0], 3))
+                                                  for t in trips})))
         z.writestr("stops.txt", csv_text(["stop_id", "stop_name", "stop_lat", "stop_lon"], stops))
         z.writestr("trips.txt", csv_text(["route_id", "service_id", "trip_id", "trip_headsign"], trips))
         z.writestr("stop_times.txt", csv_text(["trip_id", "arrival_time", "departure_time", "stop_id", "stop_sequence",

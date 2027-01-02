@@ -18,16 +18,19 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import atexit
 import bisect
 import calendar
 import csv
 import datetime as dt
+import filecmp
 import hashlib
 import io
 import json
 import math
 import os
 import re
+import shutil
 import sys
 import threading
 import time
@@ -72,6 +75,7 @@ TRAFFIC_AREA_REGIONS = ("ontario", "gtha")   # region files inside the areas ref
 FINAL_RIDE_DROP_POINTS = 5   # stops near the destination tried as the place to switch to a ride
 FINAL_RIDE_WALK_M = 600      # a final ride can be picked up this far from where you get off
 LONG_HOP_M = 10000           # a vehicle covering this much between two stops is a coach or train
+SAME_TIME_S = 180            # two options this close in time and equal in cost: the one with fewer vehicles is listed
 STATION_RADIUS_FACTOR = 1.3  # rail stations count as hubs this much past the ride radius
 REGION_STALE_DAYS = 183      # ontario.md: re-check seasons, holidays and fares when a region file is over six months old
 
@@ -184,8 +188,9 @@ OSM_NAME_MAX = 80
 
 
 def osm_name_cut(s, n=OSM_NAME_MAX):
-    """An OpenStreetMap name or operator as printed: anyone can edit it, so at most n characters ('...' when
-    cut). None stays None."""
+    """An OpenStreetMap name or operator as printed: anyone can edit it, so cleaned like all outside text
+    (safe_text) and at most n characters ('...' when cut). None stays None."""
+    s = safe_text(s)
     if s is None or len(s) <= n:
         return s
     return s[:n - 3].rstrip() + "..."
@@ -349,7 +354,9 @@ def uber_link(a, b, name):
 
 # --------------------------------------------------------------------------- time zones
 # zoneinfo needs a tz database, which Windows Python lacks unless `tzdata` is installed.
-# The table below covers common transit cities so offsets stay right without it.
+# The table below covers common transit cities so offsets stay right without it. Rule "na26": British Columbia,
+# Alberta, the Northwest Territories and Manitoba put the clock forward in March 2026 for the last time and stay on
+# that offset (IANA releases 2026b to 2026e).
 
 TZ_TABLE = {
     "America/St_Johns": (-3.5, "na"), "America/Halifax": (-4, "na"), "America/Moncton": (-4, "na"),
@@ -357,11 +364,11 @@ TZ_TABLE = {
     "America/Detroit": (-5, "na"), "America/Indiana/Indianapolis": (-5, "na"),
     "America/Kentucky/Louisville": (-5, "na"), "America/Nipigon": (-5, "na"), "America/Thunder_Bay": (-5, "na"),
     "US/Eastern": (-5, "na"), "EST5EDT": (-5, "na"),
-    "America/Chicago": (-6, "na"), "America/Winnipeg": (-6, "na"), "US/Central": (-6, "na"), "CST6CDT": (-6, "na"),
+    "America/Chicago": (-6, "na"), "America/Winnipeg": (-6, "na26"), "US/Central": (-6, "na"), "CST6CDT": (-6, "na"),
     "America/Regina": (-6, None), "America/Mexico_City": (-6, None), "America/Guatemala": (-6, None),
-    "America/Denver": (-7, "na"), "America/Edmonton": (-7, "na"), "America/Boise": (-7, "na"),
+    "America/Denver": (-7, "na"), "America/Edmonton": (-7, "na26"), "America/Boise": (-7, "na"),
     "US/Mountain": (-7, "na"), "MST7MDT": (-7, "na"), "America/Phoenix": (-7, None),
-    "America/Los_Angeles": (-8, "na"), "America/Vancouver": (-8, "na"), "US/Pacific": (-8, "na"),
+    "America/Los_Angeles": (-8, "na"), "America/Vancouver": (-8, "na26"), "US/Pacific": (-8, "na"),
     "PST8PDT": (-8, "na"), "America/Anchorage": (-9, "na"), "Pacific/Honolulu": (-10, None),
     "America/Puerto_Rico": (-4, None), "America/Bogota": (-5, None), "America/Lima": (-5, None),
     "America/Panama": (-5, None), "America/Sao_Paulo": (-3, None), "America/Argentina/Buenos_Aires": (-3, None),
@@ -389,9 +396,9 @@ TZ_TABLE = {
     "UTC": (0, None), "Etc/UTC": (0, None), "GMT": (0, None),
     # old link names some feeds still declare (OC Transpo: Canada/Eastern)
     "Canada/Newfoundland": (-3.5, "na"), "Canada/Atlantic": (-4, "na"), "Canada/Eastern": (-5, "na"),
-    "Canada/Central": (-6, "na"), "Canada/Saskatchewan": (-6, None), "Canada/Mountain": (-7, "na"),
-    "Canada/Yukon": (-7, None), "Canada/Pacific": (-8, "na"), "America/Whitehorse": (-7, None),
-    "America/Yellowknife": (-7, "na"), "US/Michigan": (-5, "na"), "US/East-Indiana": (-5, "na"),
+    "Canada/Central": (-6, "na26"), "Canada/Saskatchewan": (-6, None), "Canada/Mountain": (-7, "na26"),
+    "Canada/Yukon": (-7, None), "Canada/Pacific": (-8, "na26"), "America/Whitehorse": (-7, None),
+    "America/Yellowknife": (-7, "na26"), "US/Michigan": (-5, "na"), "US/East-Indiana": (-5, "na"),
     "US/Arizona": (-7, None), "US/Alaska": (-9, "na"), "US/Hawaii": (-10, None),
 }
 RULE_ALIASES = {"north_america": "na", "na": "na", "eu": "eu", "au": "au", "nz": "nz"}
@@ -416,6 +423,8 @@ def _dst_active_utc(utc, std, rule):
         s = dt.datetime.combine(_nth_sunday(y, 3, 2), dt.time(2)) - std_td
         e = dt.datetime.combine(_nth_sunday(y, 11, 1), dt.time(2)) - std_td - h
         return s <= utc < e
+    if rule == "na26":
+        return utc >= dt.datetime(2026, 3, 8, 2) - std_td or _dst_active_utc(utc, std, "na")
     if rule == "eu":   # last Sun Mar 01:00 UTC -> last Sun Oct 01:00 UTC
         s = dt.datetime.combine(_last_sunday(y, 3), dt.time(1))
         e = dt.datetime.combine(_last_sunday(y, 10), dt.time(1))
@@ -449,7 +458,10 @@ def _zoneinfo(tzname):
     if tzname not in _ZONES:
         try:
             from zoneinfo import ZoneInfo
-            _ZONES[tzname] = ZoneInfo(tzname)
+            _ZONES[tzname] = z = ZoneInfo(tzname)
+            std, rule = TZ_TABLE.get(tzname, (0, None))
+            if rule == "na26" and dt.datetime(2026, 12, 1, tzinfo=z).utcoffset() != dt.timedelta(hours=std + 1):
+                _ZONES[tzname] = None   # a database from before these clocks stopped changing: use the table
         except Exception:  # noqa: BLE001
             _ZONES[tzname] = None
     return _ZONES[tzname]
@@ -498,7 +510,9 @@ def parse_when(text, tzname, region, warnings):
             warnings.append("time zone %s is unknown to this Python (no tz database), so 'now' uses the computer's "
                             "clock offset. Pass an explicit 'YYYY-MM-DD HH:MM' or `pip install tzdata`." % tzname)
         return now
-    txt = text.strip().replace("T", " ")
+    # seconds may follow and are dropped; anything else after the minutes (Z, an offset, AM or PM) is an error, never
+    # a time read without it
+    txt = re.sub(r"(\d:\d{2}):[0-5]\d(\.\d+)?$", r"\1", text.strip().replace("T", " "))
     if re.match(r"^\d{1,2}:\d{2}$", txt):
         now, _ = local_now(tzname, region)
         hh, mm = txt.split(":")
@@ -508,15 +522,20 @@ def parse_when(text, tzname, region, warnings):
             warnings.append("%s has already passed today, so the plan is for tomorrow (%s). Pass a full "
                             "'YYYY-MM-DD HH:MM' to choose the day." % (txt, when.strftime("%a %Y-%m-%d")))
         return when
-    return dt.datetime.strptime(txt[:16], "%Y-%m-%d %H:%M")
+    return dt.datetime.strptime(txt, "%Y-%m-%d %H:%M")
 
 
-def same_clock(tz_a, tz_b):
-    """True when two IANA zones keep the same clock (e.g. Toronto and New York)."""
-    if tz_a == tz_b:
-        return True
+def same_clock(tz_a, tz_b, *days):
+    """True when two IANA zones keep the same clock: on each of the dates given, else all year round (Toronto and
+    New York). Zones can share a clock for part of the year only (Winnipeg and Toronto in winter, from 2026)."""
     a, b = TZ_TABLE.get(tz_a), TZ_TABLE.get(tz_b)
-    return bool(a and b and a == b)
+    if tz_a == tz_b or (a and a == b):
+        return True
+    for d in days:
+        x, y = (offset_at_local(dt.datetime.combine(d, dt.time(12)), z, None) for z in (tz_a, tz_b))
+        if x[0] != y[0] or "machine clock" in (x[1], y[1]):
+            return False
+    return bool(days)
 
 
 def clockless_zone(tz):
@@ -678,7 +697,7 @@ def _geocode(text, label, warnings, strict=True):
             {"q": query, "format": "jsonv2", "limit": 1})
         data = cached_json(url, 20, 1.1)  # policy: max 1 request/second, cache results
         if data:
-            nom = data[0]
+            nom = dict(data[0], display_name=safe_text(data[0].get("display_name") or text))   # printed as the label
     except Exception as e:  # noqa: BLE001
         if _tls_failed(e):
             tls.append("nominatim.openstreetmap.org")
@@ -687,7 +706,7 @@ def _geocode(text, label, warnings, strict=True):
             causes.append(_net_cause(e))
         warnings.append("Nominatim geocoding failed for %s (%s)" % (label, e))
     if nom and (nom.get("addresstype") in PRECISE_GEOCODE or nom.get("category") in PRECISE_GEOCODE):
-        return float(nom["lat"]), float(nom["lon"]), nom.get("display_name", text)
+        return float(nom["lat"]), float(nom["lon"]), nom["display_name"]
     try:
         q = {"q": query, "limit": 1}
         if nom:   # bias toward the street Nominatim found (3 decimals: the street, not a door)
@@ -698,12 +717,12 @@ def _geocode(text, label, warnings, strict=True):
             lon, lat = feats[0]["geometry"]["coordinates"]
             p = feats[0]["properties"]
             town = p.get("city") or p.get("town") or p.get("locality") or p.get("district")
-            name = ", ".join(str(x) for x in (p.get("housenumber"), p.get("street"), town, p.get("state"),
-                                              p.get("country")) if x) or text
+            name = safe_text(", ".join(str(x) for x in (p.get("housenumber"), p.get("street"), town, p.get("state"),
+                                                        p.get("country")) if x) or text)
             far = haversine_m(float(lat), float(lon), float(nom["lat"]), float(nom["lon"])) if nom else 0.0
             if far > PHOTON_MAX_FROM_STREET_M:   # a same-named street elsewhere: fall back to the street below
                 warnings.append("Photon's house match for %s (%s) is %.0f km from the street Nominatim found (%s), "
-                                "so it was not used." % (label, name, far / 1000.0, nom.get("display_name", "")))
+                                "so it was not used." % (label, name, far / 1000.0, nom["display_name"]))
             else:
                 check_place_words(text, p, label, name, warnings)
                 return float(lat), float(lon), name
@@ -721,11 +740,11 @@ def _geocode(text, label, warnings, strict=True):
                              "could be kilometres from the real address and the hubs in range would be wrong. Get "
                              "the exact spot from a map or places tool and pass it as 'lat,lon', or rerun with "
                              "--allow-street-match to plan from the street anyway."
-                             % (label, text, nom.get("display_name", "")))
+                             % (label, text, nom["display_name"]))
         warnings.append("%s %r was only found at street level (%s), so the point may be off by a kilometre or more. "
                         "Hubs in range can change; ask for a pin, a nearby landmark or 'lat,lon'."
                         % (label, text, nom.get("addresstype")))
-        return float(nom["lat"]), float(nom["lon"]), nom.get("display_name", text)
+        return float(nom["lat"]), float(nom["lon"]), nom["display_name"]
     if tls and len(tls) + len(blocked) == 2:
         raise SystemExit(tls_failed_message(tls))
     if len(blocked) == 2:
@@ -850,7 +869,7 @@ def trip_geometry(o_lat, o_lon, d_lat, d_lon, args):
 
 def final_ride_radius(od_m, args, force=False):
     """How far from the destination a final ride may start (0 when the final ride is off). Auto mode turns it
-    on for long trips, or (force) when no stop is within walking distance of the destination."""
+    on for long trips, or (force) when transit does not get within the normal walking distance of the destination."""
     mode = getattr(args, "final_ride", "auto")
     if mode == "off" or (mode == "auto" and od_m < FINAL_RIDE_MIN_M and not force):
         return 0.0
@@ -1107,6 +1126,11 @@ def box_around(lat, lon, meters):
     return {"min_lat": lat - dlat, "max_lat": lat + dlat, "min_lon": lon - dlon, "max_lon": lon + dlon}
 
 
+def box_of(points):
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    return {"min_lat": min(lats), "max_lat": max(lats), "min_lon": min(lons), "max_lon": max(lons)}
+
+
 def box_union(a, b):
     return {"min_lat": min(a["min_lat"], b["min_lat"]), "max_lat": max(a["max_lat"], b["max_lat"]),
             "min_lon": min(a["min_lon"], b["min_lon"]), "max_lon": max(a["max_lon"], b["max_lon"])}
@@ -1128,6 +1152,19 @@ def region_claims(r, lat, lon, cc=None):
     boxes hold Detroit and Buffalo)."""
     return (bool(r.get("bbox")) and in_bbox(lat, lon, r["bbox"])
             and not (cc and r.get("country") and r["country"] != cc))
+
+
+def other_side(regions, region, ends, countries):
+    """(box, outline) of the land across the border (`across_border` of the region files of this region's country),
+    for a trip that stays in that country; [] when an end is abroad, or in no box of its files (Montreal, New York)."""
+    cc = (region or {}).get("country")
+    files = [r for r in regions if cc and r.get("country") == cc]
+    lands = [p["outline"] for r in files for p in r.get("across_border") or []]
+    for (lat, lon), known in zip(ends, countries):
+        if (known not in (None, cc) or not any(r.get("bbox") and in_bbox(lat, lon, r["bbox"]) for r in files)
+                or any(in_outline(lat, lon, o) for o in lands)):
+            return []
+    return [(box_of(o), o) for o in lands]
 
 
 def pick_region(regions, region_arg, lat, lon, country=None):
@@ -1333,7 +1370,12 @@ def manual_feed_zip(feed):
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in files.items():
             z.writestr(name, text)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except PermissionError:   # Windows: another run wrote the same timetable a moment ago and is reading it
+        _remove_quietly(tmp)
+        if not os.path.exists(path):
+            raise
     return path
 
 
@@ -1385,11 +1427,94 @@ def _feed_cache_path(fid, url):
     return os.path.join(cache_dir(), "%s-%s.zip" % (re.sub(r"[^A-Za-z0-9_.-]", "_", fid), digest))
 
 
+def _prev_path(path):
+    """Where the one earlier copy of a cached feed is kept: NAME.zip -> NAME.prev.zip."""
+    return path[:-len(".zip")] + ".prev.zip"
+
+
+def _yesterday():
+    """The first service day that still matters: last night's trips run past midnight."""
+    return utc_now().date() - dt.timedelta(days=1)
+
+
+def _first_day_lost(old, new):
+    """The first day from yesterday on that file `old` has service on and that lies outside the dates of file `new`
+    (None: no such day). A day inside them without service is the new file's word, not a gap."""
+    gz = GtfsZip(old)
+    (_a, last), (lo, hi) = active_services(gz, [])[1], active_services(GtfsZip(new), [])[1]
+    day, days = _yesterday(), []
+    while last and day <= last and len(days) < 400:
+        if lo is None or not lo <= day <= hi:
+            days.append(day)
+        day += dt.timedelta(days=1)
+    act = active_services(gz, days)[0]
+    return next((d for d in days if act[d]), None)
+
+
+def keep_previous(path, new):
+    """Call before the download `new` replaces the cached feed at path. Agencies publish the next period while the
+    current one still runs: when the cached file has service the new one does not reach back (or on) to, keep it
+    beside the new one. One earlier copy per address, the one that fills the nearest day. Never fails the download."""
+    prev = _prev_path(path)
+    snap = "%s.%d.part" % (prev, os.getpid())
+    try:
+        if not os.path.exists(path) or filecmp.cmp(path, new, shallow=False):
+            return
+        shutil.copy2(path, snap)   # judge a copy (with its date): another run may replace the file at any moment
+        lost = _first_day_lost(snap, new)
+        if lost is None:
+            return
+        kept = _first_day_lost(prev, new) if os.path.exists(prev) else None
+        if kept is None or lost <= kept:
+            os.replace(snap, prev)
+    except Exception as e:  # noqa: BLE001  (an unreadable old file, a full disk, a copy another run is reading)
+        log("warning: the earlier copy of %s was not kept (%s)" % (os.path.basename(path), e))
+    finally:
+        _remove_quietly(snap)
+
+
+def previous_copy(fid, url):
+    """The earlier copy kept for this address, or None. Deleted once its last service day is over."""
+    if os.path.exists(url):   # a local file has none
+        return None
+    try:
+        prev = _prev_path(_feed_cache_path(fid, url))
+    except OSError:   # no cache folder can be made
+        return None
+    try:
+        last = active_services(GtfsZip(prev), [])[1][1] if os.path.exists(prev) else None
+    except OSError:   # in use by another run
+        return None
+    except Exception:  # noqa: BLE001  (not a timetable: nothing to keep)
+        last = None
+    if last and last >= _yesterday():
+        return prev
+    _remove_quietly(prev)
+    return None
+
+
+def _when_free(do):
+    """do(), tried again for a moment while Windows refuses it: another run is reading or replacing the file."""
+    for wait in (0.2, 0.5, 1.0):
+        try:
+            return do()
+        except PermissionError:
+            time.sleep(wait)
+    return do()
+
+
+def _remove_quietly(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def fetch_url(fid, url, max_age_h, refresh, warnings=None):
     """Download a feed (or use a local path) with a per-URL cache file."""
     if os.path.exists(url):
         return url
-    path = _feed_cache_path(fid, url)
+    path, mine = _feed_cache_path(fid, url), None
     if os.path.exists(path) and not refresh and time.time() - os.path.getmtime(path) < max_age_h * 3600:
         return path
     tmp = "%s.%d.part" % (path, os.getpid())
@@ -1429,29 +1554,30 @@ def fetch_url(fid, url, max_age_h, refresh, warnings=None):
                 raise ValueError("a zip of GTFS zips (one per mode), which is not supported; unpack it and pass "
                                  "each inner zip with --feed")
             raise ValueError("not a GTFS zip (missing stops/trips/stop_times)")
+        keep_previous(path, tmp)
         try:
-            os.replace(tmp, path)
+            _when_free(lambda: os.replace(tmp, path))
+            return path
         except OSError:
-            if not os.path.exists(path):   # another run is replacing it right now
+            if not os.path.exists(path):
                 raise
-        return path
+        mine = tmp   # still in use: this run reads its own download, never the old file it was told to renew
+        atexit.register(_remove_quietly, mine)
+        return mine
     except Exception as e:  # noqa: BLE001
         if os.path.exists(path):
             age_d = (time.time() - os.path.getmtime(path)) / 86400.0
             log("warning: could not refresh %s (%s); using cached copy" % (fid, _scrub(e, url)))
             if warnings is not None:
-                warnings.append("%s could not be refreshed (%s); used a cached copy %.1f days old"
-                                % (fid, _scrub(e, url), age_d))
+                warnings.append("%s could not be refreshed from %s (%s); used a cached copy %.1f days old"
+                                % (fid, safe_url(url), _scrub(e, url), age_d))
             if isinstance(e, urllib.error.HTTPError):
                 close_quietly(e)
             return path
         raise
     finally:
-        if os.path.exists(tmp):
-            try:
-                os.remove(tmp)
-            except OSError:
-                pass
+        if mine is None:
+            _remove_quietly(tmp)
 
 
 # exceptions that mean a bug in this code rather than a broken feed (bad data raises OSError, ValueError,
@@ -1476,9 +1602,11 @@ def check_zip_sizes(z):
 
 class GtfsZip:
     def __init__(self, path):
-        self.z = zipfile.ZipFile(path)
+        self.z = _when_free(lambda: zipfile.ZipFile(path))
         check_zip_sizes(self.z)
         self.names = {}
+        st = os.fstat(self.z.fp.fileno())   # of the file opened: another run may have replaced the one at path
+        self.key = (os.path.abspath(path), st.st_mtime_ns, st.st_size)
         for n in self.z.namelist():
             if not n.endswith("/"):
                 self.names.setdefault(os.path.basename(n), n)
@@ -1507,16 +1635,30 @@ def feed_timezone(path):
         idx, rows = gz.table("agency.txt")
         for r in rows:
             if r and col(r, idx, "agency_timezone"):
-                return col(r, idx, "agency_timezone")
+                return safe_text(col(r, idx, "agency_timezone"))
     return None
 
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
+_USED_SERVICES = {}   # GtfsZip.key -> service ids: a file is opened to choose it and again to load it
+
+
+def services_with_trips(gz):
+    """The service ids trips.txt uses. Some files list dates for a service that no trip has: that is no service, and
+    must not hide that the timetable has ended."""
+    if gz.key not in _USED_SERVICES:
+        idx, rows = gz.table("trips.txt")
+        i = idx.get("service_id", 0)
+        _USED_SERVICES[gz.key] = {r[i].strip() for r in rows if len(r) > i}
+    return _USED_SERVICES[gz.key]
+
+
 def active_services(gz, dates):
+    """({date: service ids that run}, [first, last] date of the file), from services that have trips."""
     out = {d: set() for d in dates}
-    span = [None, None]
+    span, used = [None, None], services_with_trips(gz)
 
     def note(d):
         if span[0] is None or d < span[0]:
@@ -1530,6 +1672,8 @@ def active_services(gz, dates):
             if not r:
                 continue
             sid = col(r, idx, "service_id")
+            if sid not in used:
+                continue
             try:
                 start, end = parse_date(col(r, idx, "start_date")), parse_date(col(r, idx, "end_date"))
             except (ValueError, IndexError):
@@ -1542,7 +1686,7 @@ def active_services(gz, dates):
     if gz.has("calendar_dates.txt"):
         idx, rows = gz.table("calendar_dates.txt")
         for r in rows:
-            if not r:
+            if not r or col(r, idx, "service_id") not in used:
                 continue
             try:
                 d = parse_date(col(r, idx, "date"))
@@ -1609,38 +1753,136 @@ def feed_check(path, day, near):
     return bool(act[day]), span, close
 
 
-def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None):
-    """First URL whose file has service on the trip date. Returns path, or None when the feed has no
-    stop near the origin or destination. URLs that failed earlier in this run (`bad_urls`, url -> error)
-    are not downloaded again."""
-    first, notes = None, []
-    bad_urls = {} if bad_urls is None else bad_urls
+REFETCH_S = 3600   # a cached file this old is downloaded again before it is believed to have ended
+
+
+def _outside(span, day):
+    """True when day is not within a file's dates. Inside them, a day without service is a fact of its calendar."""
+    return span[0] is None or not span[0] <= day <= span[1]
+
+
+def current_file(fid, url, day, near, args, warnings, got, refetch=True):
+    """(path, has service on day, its dates, has a stop near) of the file at this address now. A cached one that ends
+    before `day` is downloaded again, once: the agency may have published the next period since (one that starts
+    after `day` is not: no newer file reaches back). got: {url: (path, downloaded again)} of this run, so no address
+    is asked twice for the same answer."""
+    path, again = got.get(url) or (fetch_url(fid, url, args.max_age_hours, args.refresh, warnings), False)
+    got[url] = (path, again)
+    covers, span, close = feed_check(path, day, near)
+    if close and not covers and refetch and not again and path != url and (span[1] is None or day > span[1]) \
+            and time.time() - os.path.getmtime(path) > REFETCH_S:
+        path = fetch_url(fid, url, args.max_age_hours, True, warnings)
+        got[url] = (path, True)
+        covers, span, close = feed_check(path, day, near)
+    return path, covers, span, close
+
+
+def copy_date(path):
+    """The day a cached file was downloaded (an earlier copy keeps it)."""
+    return dt.date.fromtimestamp(os.path.getmtime(path)).isoformat()
+
+
+def choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls=None, got=None, refetch=True):
+    """First URL whose file has service on the trip date, else the earlier copy kept from one of them that has.
+    Returns path, or None when the feed has no stop near the origin or destination. URLs that failed earlier in this
+    run (`bad_urls`, url -> error) are not downloaded again. got, refetch: see current_file."""
+    first, notes, failed, other_day = None, [], [], False
+    bad_urls, got = {} if bad_urls is None else bad_urls, {} if got is None else got
+    spans = {}
+    for url in urls:
+        previous_copy(fid, url)   # deletes one that is over
     for i, url in enumerate(urls):   # messages show safe_url(url): a feed URL can carry an API key
+        if url not in bad_urls:
+            try:
+                path, covers, span, close = current_file(fid, url, day, near, args, warnings, got, refetch)
+            except Exception as e:  # noqa: BLE001
+                bad_urls[url] = e
         if url in bad_urls:
-            notes.append("%s failed (%s)" % (safe_url(url), _scrub(bad_urls[url], url)))
-            continue
-        try:
-            path = fetch_url(fid, url, args.max_age_hours, args.refresh, warnings)
-            covers, span, close = feed_check(path, day, near)
-        except Exception as e:  # noqa: BLE001
-            bad_urls[url] = e
-            notes.append("%s failed (%s)" % (safe_url(url), _scrub(e, url)))
+            failed.append("%s failed (%s)" % (safe_url(url), _scrub(bad_urls[url], url)))
+            notes.append(failed[-1])
             continue
         if not close:
             return None
         if covers:
             if i > 0:
                 plain = urllib.parse.urlsplit(url).scheme == "http"
-                warnings.append("%s: used fallback copy #%d (%s) because: %s%s" % (
+                warnings.append("%s: used fallback copy #%d (%s) because: %s%s%s" % (
                     label, i, safe_url(url), "; ".join(notes),
+                    ". The files disagree about that day, so check the operator's schedule for it" if other_day else "",
                     (". This copy came over unencrypted http and could not be checked against the agency's own "
                      "site, so confirm the times with the operator" if plain else "")))
             return path
-        notes.append("%s covers %s..%s, not %s" % (safe_url(url), span[0], span[1], day.isoformat()))
+        spans[url] = span
+        if _outside(span, day):
+            notes.append("%s covers %s..%s, not %s" % (safe_url(url), span[0], span[1], day.isoformat()))
+        else:
+            other_day = True
+            notes.append("%s shows no service on %s (its dates: %s to %s)"
+                         % (safe_url(url), day.isoformat(), span[0], span[1]))
         first = first or path
+    for url in urls:   # looked up only now: the downloads above may just have kept one
+        span, prev = spans.get(url) or (None, None), previous_copy(fid, url)
+        # a day inside the new file's dates is the new file's to answer: only a day it does not reach is filled
+        if not prev or not _outside(span, day):
+            continue
+        try:
+            covers, _span, close = feed_check(prev, day, near)
+        except Exception:  # noqa: BLE001
+            continue
+        if covers and close:
+            warnings.append("%s: %s, so the earlier file, downloaded %s, is used for %s%s. Confirm the times with "
+                            "the operator." % (label, "the timetable published now " + (
+                                "could not be read" if span[0] is None else "starts on %s" % span[0] if day < span[0]
+                                else "ends on %s" % span[1]), copy_date(prev), day.isoformat(),
+                                " (%s)" % "; ".join(failed) if failed else ""))
+            return prev
     if first:
+        if failed:   # say which address is dead: the missing day is not just a late update
+            warnings.append("%s: %s, and no other copy has service on %s. Use the operator's own schedule."
+                            % (label, "; ".join(failed), day.isoformat()))
         return first  # load_feed reports the missing service day
     raise RuntimeError("; ".join(notes) or "no URL")
+
+
+def missing_days(span, reach, day, own, t0, t_end, holidays=None):
+    """Service days outside a file's dates whose trips can run from t0 to t_end (seconds after midnight of `day`):
+    the days before whose runs are still on the road, and the days after that begin in it. Not the trip's own day
+    (choose_feed_file looked for that), nor a holiday the region file settles."""
+    days = [day + dt.timedelta(days=i) for i in range(-((reach - t0 - 1) // 86400), (t_end - 1) // 86400 + 1)]
+    return [d for d in days if d != own and _outside(span, d) and not (holidays or {}).get(d)]
+
+
+def fill_missing_days(net, fid, label, urls, days, needed, span, near, args, bad_urls, got, refetch, load):
+    """Load each of `days` (missing_days) on its own from an earlier copy kept or, for a day in `needed`, another
+    listed address (a download), so the first and last night of a timetable period keep their trips, and say so; else
+    say what is missing of a needed day. load(path, only): load_feed for this feed."""
+    edge = {d: "starts on %s" % span[0] if d < span[0] else "ends on %s" % span[1] for d in days}
+    which = {d: "trips of %s%s" % (d.isoformat(), " still running after midnight" if d < span[0] else "") for d in days}
+    for d in days:
+        found = None
+        for url, kept in [(u, True) for u in urls] + [(u, False) for u in urls if d in needed and u not in bad_urls]:
+            try:
+                if kept:
+                    path = previous_copy(fid, url)
+                    covers, _span, close = feed_check(path, d, near) if path else (False, None, False)
+                else:
+                    path, covers, _span, close = current_file(fid, url, d, near, args, net.warnings, got, refetch)
+                if covers and close:
+                    n = len(net.conns)
+                    load(path, (d,))
+                    found = ("the earlier file, downloaded %s" % copy_date(path) if kept
+                             else "another copy (%s)" % safe_url(url)) if len(net.conns) > n else ""
+                    break
+            except Exception as e:  # noqa: BLE001  (the trip's own day is loaded: a broken copy costs only the night)
+                log("warning: %s: no trips of %s from %s (%s)" % (label, d.isoformat(), safe_url(url), _scrub(e, url)))
+        if found:
+            net.idle_stops.pop(label, None)
+            net.warnings.append("%s: the timetable in use %s, so its %s are from %s. Confirm them with the operator."
+                                % (label, edge[d], which[d], found))
+        elif found is None and d in needed:
+            net.warnings.append("%s: its timetable %s and no copy with the day %s was found, so any %s are missing "
+                                "from this answer. Check the operator's schedule."
+                                % (label, edge[d], "before" if d < span[0] else "after", which[d]))
 
 
 def fill_missing_times(rows, pos=None):
@@ -1736,6 +1978,10 @@ class Network:
         self.trip_checks = {}  # trip index -> a hand-entered trip's "check" note (published times that look wrong)
         self.warnings = []
         self.timezones = set()
+        self.stop_index = {}  # (feed label, stop_id, lat, lon) -> stop
+        self.run_reach = {}   # feed label -> run_reach() of its file
+        self.away = []   # (box, outline) of the land across the border (other_side), for a trip that stays on this one
+        self.stop_away = []   # per stop: inside one of them, so vehicles pass through it but nobody gets on or off
 
     def add_stop(self, name, lat, lon, feed, zone):
         self.stop_name.append(name)
@@ -1743,6 +1989,7 @@ class Network:
         self.stop_lon.append(lon)
         self.stop_feed.append(feed)
         self.stop_zone.append(zone)
+        self.stop_away.append(any(in_bbox(lat, lon, b) and in_outline(lat, lon, o) for b, o in self.away))
         return len(self.stop_name) - 1
 
 
@@ -1755,7 +2002,7 @@ def load_fares(gz):
         if not r:
             continue
         try:
-            attrs[col(r, idx, "fare_id")] = (float(col(r, idx, "price")), col(r, idx, "currency_type"),
+            attrs[col(r, idx, "fare_id")] = (float(col(r, idx, "price")), safe_text(col(r, idx, "currency_type")),
                                              col(r, idx, "transfers"), col(r, idx, "transfer_duration"))
         except ValueError:
             continue
@@ -1860,12 +2107,43 @@ def holiday_substitute(gz, d, mode):
     return None   # the file covers neither: nothing to substitute
 
 
+NIGHT_REACH_S = 29 * 3600   # a local agency's last runs of a service day are over by 05:00 the next morning
+LONG_FILE_M = 500000.0      # stops farther apart than this: trains and coaches that can be on the road for days
+
+
+def run_reach(gz):
+    """How long after midnight of its service day a run of this file can still be on the road, in seconds. Only for
+    a file whose stops lie far apart is that looked up, at the cost of reading stop_times.txt once more."""
+    lats, lons = [], []
+    idx, rows = gz.table("stops.txt")
+    for r in rows:
+        try:
+            lat, lon = float(col(r, idx, "stop_lat")), float(col(r, idx, "stop_lon"))
+        except ValueError:
+            continue
+        if lat or lon:
+            lats.append(lat)
+            lons.append(lon)
+    if not lats or haversine_m(min(lats), min(lons), max(lats), max(lons)) < LONG_FILE_M:
+        return NIGHT_REACH_S
+    idx, rows = gz.table("stop_times.txt")
+    i, last = idx["departure_time"], 0
+    for r in rows:
+        hour = r[i].split(":")[0].strip() if len(r) > i else ""
+        if hour.isdigit():
+            last = max(last, int(hour))
+    return min(max(NIGHT_REACH_S, (last + 1) * 3600), 8 * 86400)
+
+
 def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=None, region=None,
-              exclude_routes=None, board_buffer_s=0, provenance=None):
+              exclude_routes=None, board_buffer_s=0, provenance=None, own=None, only=None, ended=""):
     """Add a feed's connections between t0 and t_end (seconds after midnight of `day`, local time).
     holidays: {date: mode} for holidays the file does not mark. local_tz: the trip's zone; a feed that keeps
     another clock (FlixBus publishes UTC) is shifted to it. exclude_routes: route ids or names to drop.
-    provenance: feed_provenance() of a hand-entered feed, to mark trips whose times are projected."""
+    provenance: feed_provenance() of a hand-entered feed, to mark trips whose times are projected. own: the trip's own
+    day, when that is not `day` (an arrive-by window that starts the evening before). only: add the trips of these
+    service days and nothing else (the rest came from another file of the same feed). ended: a sentence for the "NO
+    service" warning once the file is over, such as where to look. Returns the feed's entry for the FEEDS line."""
     gz = GtfsZip(path)
     tz, agencies, first_agency = None, {}, None
     if gz.has("agency.txt"):
@@ -1876,15 +2154,16 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             name = safe_text(col(r, idx, "agency_name"))
             agencies[col(r, idx, "agency_id")] = name
             first_agency = first_agency or name
-            tz = tz or col(r, idx, "agency_timezone")
-            if col(r, idx, "agency_fare_url"):
-                net.fare_urls.setdefault((label, name), col(r, idx, "agency_fare_url"))
-            elif col(r, idx, "agency_url"):
-                net.fare_urls.setdefault((label, name), col(r, idx, "agency_url"))
-    days = [day - dt.timedelta(days=1), day, day + dt.timedelta(days=1)]
-    shifts = [0, 0, 0]   # per service day, so a window across a clock change stays right
+            tz = tz or safe_text(col(r, idx, "agency_timezone"))
+            page = safe_text(col(r, idx, "agency_fare_url") or col(r, idx, "agency_url"))   # printed, never opened
+            if page:
+                net.fare_urls.setdefault((label, name), page)
+    own, reach = own or day, run_reach(gz)   # a run can leave days before it gets here
+    back, ahead = (reach - 1) // 86400, max(1, (t_end - 1) // 86400)
+    days = [day + dt.timedelta(days=i) for i in range(-back, ahead + 1)]
+    shifts = [0] * len(days)   # per service day, so a window across a clock change stays right
     feed_tz, run_fix = tz, None
-    if tz and local_tz and not same_clock(tz, local_tz):
+    if tz and local_tz and not same_clock(tz, local_tz, *days):
         noon = dt.datetime.combine(day, dt.time(12))
         unknown = [z for z, reg in ((local_tz, region), (tz, None))
                    if offset_at_local(noon, z, reg)[1] == "machine clock"]
@@ -1898,7 +2177,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
                 return int((offset_at_local(noon, local_tz, region)[0]
                             - offset_at_local(noon, tz, None)[0]).total_seconds())
             shifts = [zone_gap(d) for d in days]
-            log("%s keeps %s time: shifted %+.1f h to %s" % (label, tz, shifts[1] / 3600.0, local_tz))
+            log("%s keeps %s time: shifted %+.1f h to %s" % (label, tz, shifts[back] / 3600.0, local_tz))
             day0 = dt.datetime.combine(day, dt.time(0))
             base, memo = {}, {}   # base: offset -> service date, filled once offsets are built
 
@@ -1934,7 +2213,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         if exclude_routes and {rid, short, long_} & set(exclude_routes):
             skip_routes.add(rid)
 
-    offsets = [-86400 + shifts[0], shifts[1], 86400 + shifts[2]]
+    offsets = [86400 * (i - back) + s for i, s in enumerate(shifts)]
     if run_fix:
         base.update(zip(offsets, days))
     act, span = active_services(gz, days)
@@ -1944,17 +2223,21 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         if mode:
             sub = holiday_substitute(gz, d, mode)
             act[d] = sub or set()
-            if d == day and sub is not None:
+            if d == own and sub is not None and only is None:
                 substituted = True
                 net.warnings.append("%s: %s is a holiday this file does not mark, so %s (region notes)."
                                     % (label, d.isoformat(), "it has no service" if mode == "none"
                                        else "its %s schedule is used" % mode.capitalize()))
+    if only is not None:
+        act = {d: act[d] if d in only else set() for d in days}
     info = {"id": fid, "name": label, "path": os.path.basename(path),   # the file name only, not the home folder
             "service_from": span[0].isoformat() if span[0] else None,
             "service_to": span[1].isoformat() if span[1] else None,
-            "active_services_on_date": len(act[day]), "hand_entered": provenance is not None}
-    net.feeds.append(info)
-    fares = load_fares(gz)
+            "active_services_on_date": len(act[own]), "hand_entered": provenance is not None}
+    if only is None:
+        net.feeds.append(info)
+        net.run_reach[label] = reach
+    fares = load_fares(gz) if only is None else None
     if fares:
         net.fares[label] = fares
         if fares["contains_skipped"]:
@@ -2008,7 +2291,8 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
         except ValueError:
             continue
         stops_raw[col(r, idx, "stop_id")] = (safe_text(col(r, idx, "stop_name")), lat, lon, col(r, idx, "zone_id"))
-    net.feed_stops[label] = [(v[1], v[2]) for v in stops_raw.values()]
+    if only is None:
+        net.feed_stops[label] = [(v[1], v[2]) for v in stops_raw.values()]
 
     lo, hi = t0 - 3600, t_end + 3 * 3600
     bad = [0]   # malformed rows of active trips, counted on the main pass only
@@ -2071,7 +2355,7 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
     per_trip, untimed = stream_stop_times()
     if untimed:  # interpolation needs the timed stops on both sides, even outside the window
         per_trip.update(stream_stop_times(only=untimed)[0])
-    if bad[0]:
+    if bad[0] and only is None:
         net.warnings.append("%s: %d malformed stop_times rows were skipped (missing columns, or a time not written "
                             "HH:MM:SS), so some of its trips may miss a stop." % (label, bad[0]))
 
@@ -2083,7 +2367,11 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
             raw = stops_raw.get(sid)
             if raw is None:
                 return None
-            g = local[sid] = net.add_stop(raw[0], raw[1], raw[2], label, raw[3])
+            key = (label, sid, raw[1], raw[2])   # a day from another file of this feed: its stops are the same stops
+            g = net.stop_index.get(key)
+            if g is None:
+                g = net.stop_index[key] = net.add_stop(raw[0], raw[1], raw[2], label, raw[3])
+            local[sid] = g
         return g
 
     wrapped_n = bad_order = 0
@@ -2140,27 +2428,29 @@ def load_feed(net, fid, label, path, day, t0, t_end, holidays=None, local_tz=Non
                     flag = ("b" if r0[7] in ("2", "3") else "") + ("a" if r1[8] in ("2", "3") else "")
                     if flag:   # phone ahead or tell the driver
                         net.request[(ti, k)] = flag
-                    board = r0[4] and dep <= t_end   # ride on past the window end, but board only inside it
-                    net.conns.append((dep, r1[1] + o + shift + fx, s0, s1, ti, board, r1[5], k))
+                    # ride on past the window end, but board only inside it, and only on this side of the border
+                    board = r0[4] and dep <= t_end and not net.stop_away[s0]
+                    net.conns.append((dep, r1[1] + o + shift + fx, s0, s1, ti, board,
+                                      r1[5] and not net.stop_away[s1], k))
                 added_by[o] += len(net.conns) - n1
     # no service today, but last night's or the next day's trips can still run in the window: warn only when
     # nothing of the feed is in the window, or when the file does not cover the day at all
     added = len(net.conns) - n0
-    covered = bool(span[0] and span[0] <= day <= span[1])
-    night = added_by[offsets[0]]   # with no service today, the rest are the next day's
-    if not act[day] and not substituted and (not added or not covered):
+    night = sum(added_by[o] for o, d in zip(offsets, days) if d < own)   # the rest: today's or a later day's trips
+    if only is None and not act[own] and not substituted and (not added or _outside(span, own)):
         net.warnings.append("%s has NO service on %s (file covers %s to %s). %s" % (
-            label, day.isoformat(), info["service_from"], info["service_to"],
+            label, own.isoformat(), info["service_from"], info["service_to"],
             "Its trips are missing from this answer." if not added
             else "Only its trips from the night before, running after midnight, are used." if night == added
             else "Only its trips from the next day, after midnight, are used." if night == 0
-            else "Only its trips from the night before and the next day that fall in this window are used."))
-    if not act[day] and not added:
+            else "Only its trips from the night before and the next day that fall in this window are used.")
+            + (" " + ended if ended and span[1] and own > span[1] else ""))
+    if only is None and not act[own] and not added:
         net.idle_stops[label] = net.feed_stops[label]
-    if wrapped_n:
+    if wrapped_n and only is None:
         net.warnings.append("%s: %d trips had times that ran backwards past midnight (00:06 written for 24:06) and "
                             "were read as after midnight; check them with the operator." % (label, wrapped_n))
-    if bad_order:
+    if bad_order and only is None:
         net.warnings.append("%s: %d trips with times running backwards were skipped." % (label, bad_order))
     if provenance is not None:
         info["assumed_on_date"] = any(net.trips[ti][0] == label for ti in net.assumed_trips)
@@ -2254,7 +2544,7 @@ def load_catalog(max_age_h=168.0, refresh=False):
                 tmp = "%s.%d.part" % (path, os.getpid())
                 with open(tmp, "wb") as fh:
                     fh.write(data)
-                os.replace(tmp, path)
+                _when_free(lambda: os.replace(tmp, path))
                 good = True
                 break
             except Exception as e:  # noqa: BLE001
@@ -2307,6 +2597,8 @@ def discover_feeds(box, rows=None, places=None, countries=None, refresh=False):
             continue
         if (r.get("status") or "").strip().lower() in ("deprecated", "inactive", "development"):
             continue
+        # anyone can send a row to the catalog, and these values are printed: clean them here, line breaks too
+        r = {k: safe_text(v) if isinstance(v, str) else v for k, v in r.items()}
         fid = r.get("id") or r.get("mdb_source_id") or ""
         latest = (r.get("urls.latest") or "").strip()
         direct = (r.get("urls.direct_download") or "").strip()
@@ -2448,6 +2740,26 @@ def ride_area(region, lat, lon):
     return a
 
 
+def final_ride_area(region, pickup, dest):
+    """The ride area that decides what a final ride from pickup to dest ((lat, lon) pairs) can be: the pickup's, as
+    that is where the car has to come from. When the destination has no ride-hail, its own area (a local taxi) still
+    holds for a pickup where ride-hail is sparse, or that no area lists and no published rate covers."""
+    here, there = ride_area(region, *pickup), ride_area(region, *dest)
+    if here and here.get("uber") != "sparse":
+        return here
+    if here:
+        return there if (there or {}).get("uber") == "no" else here
+    rated = any(in_bbox(pickup[0], pickup[1], b) for a in (region or {}).get("ride_pricing_areas") or []
+                for b in a["boxes"])
+    return None if rated else there
+
+
+def area_wait_s(area):
+    """How long a car takes to come in a ride area, when that is longer than the normal pickup wait."""
+    a = area or {}
+    return int((a.get("taxi_wait_min") or (30 if a.get("uber") == "no" else 0)) * 60)
+
+
 def taxis_text(area):
     """The taxis a ride area lists, with their own caveats: 'Name phone (note); ...'."""
     return "; ".join("%s %s%s" % (t.get("name", ""), t.get("phone", ""), " (%s)" % t["note"] if t.get("note") else "")
@@ -2483,6 +2795,41 @@ def cluster_stops(net, pairs):
 
 # --------------------------------------------------------------------------- profile connection scan
 
+def scan_order(net):
+    """The connections (indexes), latest boarding first. Every scan of this network shares one order."""
+    order = getattr(net, "scan_order", None)
+    if order is None or len(order) != len(net.conns):
+        conns = net.conns
+        buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
+        order = sorted(range(len(conns)), key=lambda i: (conns[i][0] - buf[conns[i][4]], conns[i][1], conns[i][7]),
+                       reverse=True)
+        net.scan_order = order
+    return order
+
+
+def catchable(net, foot, ready, min_change_s, change_at=None):
+    """Forward scan: the connections (indexes, in time order) somebody can be on who can board at each stop of
+    `ready` (stop -> time) from that time on, changes included."""
+    conns, ready, aboard, out = net.conns, dict(ready), set(), []
+    buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
+    change_at = change_at or {}
+    for ci in reversed(scan_order(net)):
+        dep, arr, s0, s1, ti, pk, dk, _k = conns[ci]
+        if ti not in aboard:
+            if not pk or ready.get(s0, INF) > dep - buf[ti]:
+                continue
+            aboard.add(ti)
+        out.append(ci)
+        if dk:
+            mc = change_at.get(s1, min_change_s)
+            if mc >= 0 and arr + mc < ready.get(s1, INF):
+                ready[s1] = arr + mc
+            for y, w in foot.get(s1, ()):
+                if arr + w < ready.get(y, INF):
+                    ready[y] = arr + w
+    return out
+
+
 class ProfileScan:
     """Backward scan: for every stop, earliest arrival at the destination as a
     function of when you are ready to leave that stop (unlimited transfers)."""
@@ -2501,11 +2848,7 @@ class ProfileScan:
         trip_best = [(INF, INF)] * len(net.trips)   # (arrival, vehicles): ties go to fewer vehicles
         trip_resp = [-1] * len(net.trips)
         buf = net.trip_buffer if len(net.trip_buffer) == len(net.trips) else [0] * len(net.trips)
-        order = getattr(net, "scan_order", None)
-        if order is None or len(order) != len(conns):   # every scan of this network shares one order
-            order = sorted(range(len(conns)), key=lambda i: (conns[i][0] - buf[conns[i][4]], conns[i][1],
-                                                            conns[i][7]), reverse=True)
-            net.scan_order = order
+        order = scan_order(net)
         pdep, parr, pcon, pleg = self.pdep, self.parr, self.pcon, self.pleg
         bis = bisect.bisect_right
         for ci in order:
@@ -2573,38 +2916,42 @@ class ProfileScan:
             return None
         return -self.pdep[s][lo], arr[lo]
 
+    def ride_leg(self, c, r):
+        """The leg on one vehicle, from its connection c (boarding) to its connection r (getting off)."""
+        net, conns = self.net, self.net.conns
+        dep, s0 = conns[c][0], conns[c][2]
+        arr, s1, ti = conns[r][1], conns[r][3], conns[r][4]
+        feed, agency, short, long_, rtype, head, tid, rid = net.trips[ti]
+        leg = {"type": "ride", "feed": feed, "agency": agency, "route": short, "route_name": long_,
+               "route_id": rid, "mode": ROUTE_TYPES.get(rtype, "transit"),
+               "headsign": net.stop_heads.get((ti, conns[c][7]), head), "trip_id": tid, "trip_key": ti,
+               "from": net.stop_name[s0], "from_idx": s0, "depart": dep,
+               "to": net.stop_name[s1], "to_idx": s1, "arrive": arr, "stops": conns[r][7] - conns[c][7] + 1}
+        buf = net.trip_buffer[ti] if ti < len(net.trip_buffer) else 0
+        if buf:
+            leg["be_there_by"] = dep - buf
+        hw = net.trip_headway.get(ti)
+        if hw:
+            leg["headway_min"] = int(round(hw / 60.0))
+        if "b" in net.request.get((ti, conns[c][7]), ""):
+            leg["request_board"] = True
+        if "a" in net.request.get((ti, conns[r][7]), ""):
+            leg["request_alight"] = True
+        if ti in net.assumed_trips:
+            leg["assumed"] = True
+        if ti in net.trip_checks:
+            leg["check"] = net.trip_checks[ti]
+        return leg
+
     def journey(self, s, t):
         """Legs of the earliest journey from stop s when ready at time t."""
-        net, conns = self.net, self.net.conns
+        net = self.net
         arrival, c = self.evaluate(s, t)
         legs, guard = [], 0
         while c >= 0 and guard < 20:
             guard += 1
             r = self.resp[c]
-            dep, s0 = conns[c][0], conns[c][2]
-            arr, s1, ti = conns[r][1], conns[r][3], conns[r][4]
-            feed, agency, short, long_, rtype, head, tid, rid = net.trips[ti]
-            head = net.stop_heads.get((ti, conns[c][7]), head)
-            legs.append({"type": "ride", "feed": feed, "agency": agency, "route": short, "route_name": long_,
-                         "route_id": rid, "mode": ROUTE_TYPES.get(rtype, "transit"), "headsign": head,
-                         "trip_id": tid, "trip_key": ti,
-                         "from": net.stop_name[s0], "from_idx": s0, "depart": dep,
-                         "to": net.stop_name[s1], "to_idx": s1, "arrive": arr,
-                         "stops": conns[r][7] - conns[c][7] + 1})
-            buf = net.trip_buffer[ti] if ti < len(net.trip_buffer) else 0
-            if buf:
-                legs[-1]["be_there_by"] = dep - buf
-            hw = net.trip_headway.get(ti)
-            if hw:
-                legs[-1]["headway_min"] = int(round(hw / 60.0))
-            if "b" in net.request.get((ti, conns[c][7]), ""):
-                legs[-1]["request_board"] = True
-            if "a" in net.request.get((ti, conns[r][7]), ""):
-                legs[-1]["request_alight"] = True
-            if ti in net.assumed_trips:
-                legs[-1]["assumed"] = True
-            if ti in net.trip_checks:
-                legs[-1]["check"] = net.trip_checks[ti]
+            legs.append(self.ride_leg(c, r))
             info = self.alight.get(r)
             if info is None:
                 break
@@ -2733,6 +3080,22 @@ def pair_fare(pairs, a, b):
     return None
 
 
+def pay_text(entry, payment, used):
+    """How to pay a curated fare, for the fare line: the entry's own "pay" words. Without them, when the price is not
+    the one of the payment asked for (used: the key it came from), that and the start of the entry's note: a missing
+    card price alone does not mean cash only. None when there is nothing to say."""
+    if entry.get("pay"):
+        return entry["pay"]
+    if used in (payment, "fare") or (payment == "contactless" and used == "card" and "contactless" not in entry):
+        return None
+    note, name = entry.get("note") or "ask the operator how to pay", {"contactless": "bank-card tap"}
+    ends = [m.start() for m in re.finditer(r"[;.](?= |$)", note[:120])
+            if note.count("(", 0, m.start()) == note.count(")", 0, m.start())]   # whole clauses only
+    if len(note) > 120 or ends and ends[-1] == len(note) - 1:
+        note = note[:ends[-1]] if ends else note[:120].rsplit(" ", 1)[0] + "..."
+    return "%s price, no %s price listed: %s" % (name.get(used, used), name.get(payment, payment), note)
+
+
 def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules=None, day=None):
     """Sum fares by feed group. The region's curated flat fare wins when present (charged once per
     consecutive group; a route with its own price is a group of its own); otherwise the feed's GTFS fare
@@ -2759,7 +3122,7 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             groups.append((lg["feed"], [lg], routed))
     total, cur, parts, complete, mixed = 0.0, None, [], True, False
     for feed, glegs, _routed in groups:
-        price, source, understood, approx = None, None, True, None
+        price, source, understood, approx, how = None, None, True, None, None
         by_route = [(flat or {}).get("%s %s" % (lg["agency"], lg["route"])) for lg in glegs]
         # a route-level price ("Niagara Region Transit 602") wins when every leg of the group has one
         f = by_route[0] if all(by_route) else ((flat or {}).get(feed) or (flat or {}).get(glegs[0]["agency"]))
@@ -2769,12 +3132,14 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             # fare or cash price
             tries = ([payment] + (["card"] if payment == "contactless" and "contactless" not in f else [])
                      + ["fare", "cash", "card"])
+            entry = f
             if f.get("pairs"):   # fares by station pair (UP Express), either direction; unlisted pair = unknown
                 f = dict(pair_fare(f["pairs"], glegs[0]["from"], glegs[-1]["to"]) or {}, currency=f.get("currency", ""))
-            amount = next((f[k] for k in tries if f.get(k) is not None), None)
-            if amount is not None:
-                price, source = (float(amount), f.get("currency", ""), ""), "region table, %s" % payment
+            used = next((k for k in tries if f.get(k) is not None), None)
+            if used:
+                price, source = (float(f[used]), f.get("currency", ""), ""), "region table, %s" % used
                 approx = f.get("approx")   # one common price on a distance or zone scale (rural operators)
+                how = pay_text(dict(entry, **f), payment, used)
         model = net.fares.get(feed)
         if price is None and model:
             price, understood = gtfs_group_fare(model, glegs, net.stop_zone)
@@ -2792,12 +3157,14 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             parts[-1]["transfers_unknown"] = True   # fare_text adds "(before transfer discounts)"
         if approx:
             parts[-1]["approx"] = approx   # fare_text prints "about X (approx)"
+        if how:
+            parts[-1]["pay"] = how
     if rules:
         apply_transfers(parts, rules, payment, day)
     for p in parts:
         full = p.pop("fare")
         charged = p.pop("charged", full)
-        approx = p.pop("approx", None)
+        approx, how = p.pop("approx", None), p.pop("pay", None)
         for k in ("depart", "first_stop", "last_stop", "routes", "window_from", "issuer", "issuer_agency", "paper",
                   "refunded", "window_src"):
             p.pop(k, None)
@@ -2819,6 +3186,8 @@ def journey_fare(net, legs, flat=None, payment="card", card_discount=None, rules
             p["full_fare"] = round(full, 2)
         if approx and p["fare"]:   # a free leg has no scale to show
             p["approx"] = approx
+        if how and p["fare"]:
+            p["pay"] = how
         if p.get("note") is None:
             p.pop("note", None)
     if not parts:
@@ -3182,10 +3551,13 @@ def overpass_parking(box, warnings, max_age_h=24.0):
         warnings.append("OpenStreetMap parking lookup failed (%s), so only the region's station parking rules "
                         "were used to pick hubs with parking." % err)
         return None
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    tmp = "%s.%d.part" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+    except OSError:   # not stored this time: a full disk, or another run is reading the old copy
+        _remove_quietly(tmp)
     return data.get("elements", [])
 
 
@@ -3199,8 +3571,8 @@ def _minutes(text):
 
 
 def parse_osm_lots(elements):
-    """Overpass elements -> public parking lots {id, lat, lon, name, park_ride, fee, charge, maxstay_min, capacity}
-    (drop-off, pick-up, staff and permit areas left out by name)."""
+    """Overpass elements -> public parking lots {id, lat, lon, name, park_ride, fee, charge, fee_conditional,
+    maxstay_min, capacity} (drop-off, pick-up, staff and permit areas left out by name)."""
     out = []
     for el in elements or []:
         tags = el.get("tags") or {}
@@ -3218,7 +3590,8 @@ def parse_osm_lots(elements):
         out.append({"id": "%s/%s" % (el.get("type", "node"), el.get("id")), "lat": float(lat), "lon": float(lon),
                     "name": osm_name_cut(tags.get("name") or tags.get("operator") or ""),
                     "park_ride": bool(pr) and pr != "no",
-                    "fee": tags.get("fee", "").strip().lower(), "charge": tags.get("charge", ""),
+                    "fee": tags.get("fee", "").strip().lower(), "charge": safe_text(tags.get("charge", "")),
+                    "fee_conditional": safe_text(tags.get("fee:conditional", "")).strip(),
                     "maxstay_min": _minutes(tags.get("maxstay")), "capacity": tags.get("capacity")})
     return out
 
@@ -3232,12 +3605,16 @@ def _parking():
     return parking
 
 
-def charge_cost(charge, stay_min, arrive, holidays=None):
+def charge_cost(charge, stay_min, arrive, holidays=None, fee="", fee_conditional=""):
     """Cost of a stay parked at `arrive` under an OSM charge tag ('$2/hr;$5 max', '1.75 CAD/30 minutes',
     'Mo-Fr 08:00-18:00 $2/hr; Sa,Su free'), read by parking.py's rate parser so both planners price a tag alike,
-    day and time windows included. None when the tag has no price or says no parking during the stay."""
+    day and time windows included. None when the tag has no price or says no parking during the stay. With a
+    fee:conditional tag ("no" except "yes @ (Mo-Fr 09:00-17:00)") the price is the one for this stay."""
     pk = _parking()
-    rule, _notes = pk.osm_charge_rule({"charge": charge or ""})
+    tags = {"charge": charge or ""}
+    if fee_conditional:
+        tags.update({"fee": fee, "fee:conditional": fee_conditional})
+    rule, _notes = pk.osm_fee_rule(tags, arrive, stay_min, holidays or set())
     if not rule:
         return None
     cost, _basis, fits = pk.price_rule(rule, arrive, stay_min, holidays or set())
@@ -3351,11 +3728,15 @@ def hub_parking(net, clusters, blocks, lots, stay_min, day, holidays, arrive=Non
                 basis, d = "OSM parking near a station", d_rail
             else:
                 continue
-            if lot["fee"] == "no" and not paid_here:
+            cond = "" if paid_here else lot.get("fee_conditional") or ""
+            if lot["fee"] == "no" and not paid_here and not cond:
                 cost, what = 0.0, "free"
             else:
-                cost = charge_cost(lot["charge"], stay_min, arrive, holidays)
-                if cost is not None:
+                cost = charge_cost(lot["charge"], stay_min, arrive, holidays, lot["fee"], cond)
+                if cond and not cost:   # free or paid only at set times: show them
+                    what = "%s (OSM fee condition: %s)" % ("free for this stay" if cost == 0 else
+                                                           "price unknown, check signs", osm_name_cut(cond))
+                elif cost is not None:
                     what = "$%.2f for %g h (OSM charge: %s)" % (cost, stay_h, lot["charge"])
                 elif paid_here:   # the agency lists no free parking here: an untagged or fee=no lot is not free
                     what = "paid parking, price unknown (no free parking at this station), check signs"
@@ -3404,13 +3785,13 @@ def transitous(o, d, when_local, arrive_by, tzname, region):
             continue
         first = transit[0]
         out.append({
-            "hub": first.get("from", {}).get("name"),
+            "hub": safe_text(first.get("from", {}).get("name")),
             "depart_dt": loc(legs[0]["startTime"]), "arrive_dt": loc(legs[-1]["endTime"]),
             "board_dt": loc(first["startTime"]),   # its first transit vehicle, after any walk
-            "legs": ["%s %s %s->%s %s-%s" % (lg.get("agencyName") or "", lg.get("routeShortName") or lg.get("mode"),
-                                             lg.get("from", {}).get("name"), lg.get("to", {}).get("name"),
-                                             loc(lg["startTime"]).strftime("%H:%M"),
-                                             loc(lg["endTime"]).strftime("%H:%M")) for lg in transit],
+            "legs": [safe_text("%s %s %s->%s %s-%s" % (
+                lg.get("agencyName") or "", lg.get("routeShortName") or lg.get("mode"),
+                lg.get("from", {}).get("name"), lg.get("to", {}).get("name"), loc(lg["startTime"]).strftime("%H:%M"),
+                loc(lg["endTime"]).strftime("%H:%M"))) for lg in transit],
         })
     return out, how
 
@@ -3427,6 +3808,31 @@ def tolerant_front(items, time, cost, step):
         if all(cost(k) - c > step for k in kept):
             kept.append(x)
     return kept
+
+
+def vehicles(o):
+    """How many buses, trains and trams an option uses."""
+    return sum(1 for lg in o["legs"] if lg["type"] == "ride")
+
+
+def simplest(o, pool, time, cost, step):
+    """o, or the option of `pool` with fewer vehicles that comes within SAME_TIME_S of it at the same cost (within
+    `step`): a change less is worth more than a minute or a few cents."""
+    return min((x for x in pool if vehicles(x) < vehicles(o) and abs(time(x) - time(o)) <= SAME_TIME_S
+                and abs(cost(x) - cost(o)) <= step), key=lambda x: (vehicles(x), cost(x), time(x)), default=o)
+
+
+def simplest_front(front, pool, time, cost, step):
+    """The cost-time front with each option swapped for its `simplest` equal. A swap is undone when another option
+    listed then beats it outright: as soon, for less and with no more vehicles."""
+    out = [simplest(o, pool, time, cost, step) for o in front]
+    while True:
+        undo = [i for i, x in enumerate(out) if x is not front[i] and any(
+            y is not x and time(y) <= time(x) and cost(y) < cost(x) and vehicles(y) <= vehicles(x) for y in out)]
+        if not undo:
+            return list({id(o): o for o in out}.values())
+        for i in undo:
+            out[i] = front[i]
 
 
 def check_when_text(flag, text):
@@ -3537,7 +3943,7 @@ def plan(args):
             feeds.append((f["id"], f.get("name", f["id"]), urls, False,
                           {"holidays": holiday_modes(region, f), "exclude_routes": set(f.get("exclude_routes") or []),
                            "board_buffer_s": int(float(f.get("board_buffer_min") or 0) * 60),
-                           "provenance": provenance}))
+                           "provenance": provenance, "ended": safe_text(f.get("ended_note") or "")}))
     if map_skipped:
         log("not downloaded (no stops near either end, per the region's stop map): %s" % ", ".join(map_skipped))
     for spec in args.feed or []:
@@ -3625,7 +4031,8 @@ def plan(args):
         raise SystemExit(msg)
 
     # ---- time zone: region file first, else the first feed's agency_timezone that names a place (not UTC)
-    bad_urls = {}   # url -> error, so a failing download is not repeated in this run
+    bad_urls, got_urls = {}, {}   # url -> error, url -> file: no download is repeated in this run
+    refetch = any(s == "ok" for s in net_status.values())   # offline: a cached file is all there is
     if not tzname:
         utc_like = None
         for fid, url in [(f[0], f[2][0]) for f in feeds] + [(h["id"], h["urls"][0]) for h in promo]:
@@ -3655,6 +4062,9 @@ def plan(args):
         deadline = None
         depart = parse_when(args.depart, tzname, region, warnings)
     day = depart.date()
+    # the day the timetables must cover. An arrive-by window can start the evening before; a deadline in the small
+    # hours belongs to that evening
+    own = max(day, (deadline - dt.timedelta(hours=4)).date()) if arrive_by else day
     t0 = depart.hour * 3600 + depart.minute * 60
     t_end = t0 + int(args.max_hours * 3600)
     now_local, _ = local_now(tzname, region)
@@ -3680,6 +4090,7 @@ def plan(args):
     # ---- load
     net = Network()
     net.warnings = warnings
+    net.away = other_side(regions, region, ((o_lat, o_lon), (d_lat, d_lon)), (o_cc, d_cc))
     loaded, skipped_far, capped, failed = [], [], [], []
     licences = []   # (label, catalog licence URL) of each discovered feed that loaded, for the SOURCES line
     failed_urls = {}   # label -> urls of a feed that failed, to tell blocked feed hosts from broken feeds
@@ -3687,14 +4098,26 @@ def plan(args):
     def load_one(fid, label, urls, opts=None):
         opts = opts or {}
         try:
-            path = choose_feed_file(fid, label, urls, day, near, args, warnings, bad_urls)
+            path = choose_feed_file(fid, label, urls, own, near, args, warnings, bad_urls, got_urls, refetch)
             if path is None:
                 skipped_far.append(label)
                 log("skipping %s: no stops near the origin or destination" % label)
                 return False
             t = time.time()
-            load_feed(net, fid, label, path, day, t0, t_end, opts.get("holidays"), tzname, region,
-                      opts.get("exclude_routes"), opts.get("board_buffer_s", 0), opts.get("provenance"))
+
+            def load(file, only=None):
+                return load_feed(net, fid, label, file, day, t0, t_end, opts.get("holidays"), tzname, region,
+                                 opts.get("exclude_routes"), opts.get("board_buffer_s", 0), opts.get("provenance"),
+                                 own, only, opts.get("ended", ""))
+            info = load(path)
+            if info["service_from"] and not opts.get("provenance"):   # a hand-entered timetable has no other copy
+                span = [dt.date.fromisoformat(info[k]) for k in ("service_from", "service_to")]
+                days, needed = (missing_days(span, net.run_reach[label], day, own, since, t_end, opts.get("holidays"))
+                                for since in (t0, max(t0, t_end - 3 * 3600) if arrive_by else t0))
+                # a day is worth a warning when its runs are still on the road shortly before the deadline, and the
+                # NO-service warning has not said it all
+                fill_missing_days(net, fid, label, urls, days, [] if _outside(span, own) else needed, span, near,
+                                  args, bad_urls, got_urls, refetch, load)
             loaded.append(label)
             lic = (opts.get("license") or "").strip()
             if re.match(r"https?://", lic, re.I):   # a web page only, printed like a feed URL
@@ -3768,7 +4191,7 @@ def plan(args):
             warnings.append("large (national/intercity) feeds not loaded, most relevant first: %s" % "; ".join(
                 "%s=%s (%s)" % (h["id"], h["urls"][0], h["provider"]) for h in rest[:8]))
     tzs = sorted(net.timezones)
-    if any(not same_clock(tzs[0], z) for z in tzs[1:]):
+    if any(not same_clock(tzs[0], z, day) for z in tzs[1:]):
         warnings.append("feeds use different time zones %s; times assume one local clock" % tzs)
     if not net.conns:
         # the probe hosts answered but a feed's every download failed on the network: the feed hosts are blocked
@@ -3800,6 +4223,8 @@ def plan(args):
             "\nWARNING " + safe_text(w) for w in warnings))
 
     used = sorted({c[2] for c in net.conns} | {c[3] for c in net.conns})
+    over = [s for s in used if net.stop_away[s]]   # a ride or a walk to a stop across the border is no local one
+    used = [s for s in used if not net.stop_away[s]]
     egress, dest_m = {}, args.dest_walk_m
     for attempt in range(2):
         for s in used:
@@ -3819,7 +4244,7 @@ def plan(args):
             final_m = final_ride_radius(od_m, args, force=True)   # a short trip to a place with no stop
         if final_m <= 0:
             raise SystemExit("no transit stop near the destination in the loaded feeds")
-        warnings.append("%s, so every transit plan ends with a ride (see FINISH WITH A RIDE)." % near_txt)
+        warnings.append("%s, so every transit plan ends with a ride." % near_txt)
 
     t = time.time()
     min_change_s = int(args.min_change_min * 60)
@@ -3931,10 +4356,64 @@ def plan(args):
             return ride_cost(pricing, km, sec, ends)
         return km * cpk + (((c or {}).get("parking") or {}).get("cost") or 0.0)
 
+    stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
+                for st in (s0, s1)}
+
+    def hub_reach(s):
+        """How far from the start stop s can be a hub: a rail station just past the radius beats a local stop beside
+        it."""
+        return radius_m * (STATION_RADIUS_FACTOR if s in stations else 1.0)
+
+    def reaches_door(sc):
+        """Whether the plan will have something to list that ends at the door: a start on foot, or a first ride that
+        leaves the saving --min-saving asks for (rough driving times: nothing is routed yet)."""
+        def first_ride(m):
+            km, sec = heuristic_ride(m)
+            return sec * tf, ride_cost(pricing, km, sec * tf)
+        full = first_ride(od_m)[1]
+        most = full - (0.2 * full if args.min_saving is None else args.min_saving)
+        for d, s in sorted((haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s]), s) for s in used
+                           if sc.has_service(s)):
+            sec, cost = (walk_s(d), 0.0) if d <= args.origin_walk_m else first_ride(d)
+            if d > max(STATION_RADIUS_FACTOR * radius_m, args.origin_walk_m) or cost > most:
+                return False
+            if d > max(hub_reach(s), args.origin_walk_m):
+                continue
+            lead = int(sec) + safety_s + (0 if d <= args.origin_walk_m else first_wait_s + board_s)
+            if arrive_by:
+                ready = (sc.latest_departure(s, target) or (-INF,))[0]
+                if ready - lead < max(t0, now_s - 60):
+                    continue
+            else:
+                ready = t0 + lead
+                if sc.evaluate(s, ready)[0] >= INF:
+                    continue
+            r = region or {}
+            if not cost or cost + (journey_fare(net, sc.journey(s, ready)[1], r.get("flat_fares"), args.payment,
+                                                r.get("card_discount"), r.get("transfer_rules"), day)[0]
+                                   or 0.0) <= most:
+                return True
+        return False
+
+    # a stop near the door does not help when its last bus is gone before anybody can be on it (a suburb in the
+    # evening): then try a longer walk, and in auto mode a ride for the last part as well
+    if egress and not car:
+        at_door = reaches_door(scan)
+        if not at_door and dest_m <= args.dest_walk_m:
+            wide = {s: walk_s(d) for s, d in ((s, haversine_m(d_lat, d_lon, net.stop_lat[s], net.stop_lon[s]))
+                                              for s in used) if d <= 2 * dest_m}
+            wide_scan = ProfileScan(net, wide, foot, min_change_s, change_at) if len(wide) > len(egress) else scan
+            if wide_scan is not scan and reaches_door(wide_scan):
+                warnings.append("no plan worth listing gets to the stops within %d m of the destination in the time "
+                                "window; widened to %d m, so transit only ends with a long walk" % (dest_m, 2 * dest_m))
+                egress, scan, dest_m = wide, wide_scan, 2 * dest_m
+        if (not at_door or dest_m > args.dest_walk_m) and final_m <= 0:
+            final_m = final_ride_radius(od_m, args, force=True)   # stays 0 with --final-ride off
+
     # ---- drop points for finishing with a ride: transit to a stop short of the destination, then a
     # ride for the rest. One scan per drop point keeps it cost-aware: a single scan would always pick
     # the earliest arrival, which is usually "leave the bus early and ride far".
-    pick, fpricing, area, untried = [], None, None, []
+    pick, fpricing, area, untried, left_abroad = [], None, None, [], False
     if final_m > 0:
         fpricing = dict(DEFAULT_PRICING, currency=pricing.get("currency", DEFAULT_PRICING["currency"]))
         if d_foreign:   # the region files' cards and ride notes are for their own country
@@ -3951,25 +4430,41 @@ def plan(args):
                 pts.append((dd, s))
         pts.sort()
         in_reach = {st for _dd, st in pts}
-        arrivals, long_haul = {}, {}   # stop -> vehicles arriving; trip -> stops it reaches by a long hop
-        for (dep, arr, s0, s1, ti, pk, dk, _k) in net.conns:
-            if not dk or s1 not in in_reach:
-                continue
-            arrivals[s1] = arrivals.get(s1, 0) + 1
+        # only vehicles somebody can still be on: from t0 on foot, or by a ride (in free-flowing traffic) to any stop
+        # in range. A stop whose last bus is gone by then is no place to get off
+        ready = {}
+        for s in used:
+            d = haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
+            if d <= max(args.origin_walk_m, STATION_RADIUS_FACTOR * radius_m):
+                ready[s] = t0 + min([first_wait_s + int(heuristic_ride(d)[1])]
+                                    + ([walk_s(d)] if d <= args.origin_walk_m else []))
+        arrivals, long_haul, hopped = {}, {}, set()   # stop -> vehicles arriving; trip -> stops after a long hop
+        for ci in catchable(net, foot, ready, min_change_s, change_at):
+            _dep, arr, s0, s1, ti, _pk, dk, _k = net.conns[ci]
             if net.trips[ti][4] in (0, 1, 2, 12) or haversine_m(net.stop_lat[s0], net.stop_lon[s0], net.stop_lat[s1],
                                                                   net.stop_lon[s1]) > LONG_HOP_M:
-                long_haul.setdefault(ti, set()).add(s1)   # trains, and coaches covering 10+ km between stops
+                hopped.add(ti)   # trains, and coaches covering 10+ km between stops
+            if not dk or s1 not in in_reach or (arrive_by and arr + PLATFORM_S + wait_s > target):
+                continue
+            arrivals[s1] = arrivals.get(s1, 0) + 1
+            if ti in hopped:
+                long_haul.setdefault(ti, []).append(s1)   # the stops in town that follow the motorway count too
         drops = [e for e in cluster_stops(net, pts) if any(st in arrivals for st in e["stops"])]
         home_of = {st: e for e in drops for st in e["stops"]}
-        # each coach or train line's stop nearest the destination (where its riders would get off), most
-        # served first; then the nearest local stops, for a short ride at the end
+        # each coach or train line's stop nearest the destination (where its riders would get off; one reached later
+        # has to be 5% nearer, as the tour of a town costs time), most served first; then the nearest local stops,
+        # for a short ride at the end
         last_stop = {}
         for ti, stops_ in long_haul.items():
-            e = min((home_of[st] for st in stops_ if st in home_of), key=lambda x: x["straight_m"], default=None)
+            e = None
+            for x in (home_of[st] for st in stops_ if st in home_of):
+                if e is None or x["straight_m"] < 0.95 * e["straight_m"]:
+                    e = x
             if e is not None:
                 last_stop[id(e)] = (e, last_stop.get(id(e), (e, 0))[1] + 1)
         lines = [e for e, _n in sorted(last_stop.values(), key=lambda x: (-x[1], x[0]["straight_m"]))]
-        for e in lines[:FINAL_RIDE_DROP_POINTS - 2] + drops[:2] + lines + drops:
+        closest = sorted(lines, key=lambda e: e["straight_m"])   # a short last ride is the cheap one
+        for e in lines[:FINAL_RIDE_DROP_POINTS - 3] + closest[:2] + drops[:1] + lines + drops:
             if e not in pick:
                 pick.append(e)
             if len(pick) >= FINAL_RIDE_DROP_POINTS:
@@ -3995,7 +4490,7 @@ def plan(args):
                 warnings.append("%d drop points across the border from the destination were left out: a final ride "
                                 "from there would cross the %s-%s border, which this plan cannot price or time."
                                 % (len(pick) - len(same), o_cc, d_cc))
-            pick = same
+            pick, left_abroad = same, not same
             untried = [e for e in untried if place_info(e["lat"], e["lon"])["country"] in (None, d_cc)]
         for e in pick:
             km, sec = heuristic_ride(e["straight_m"])
@@ -4015,10 +4510,10 @@ def plan(args):
             to_door = ((e["lat"], e["lon"]), (d_lat, d_lon))
             f = settle(e["ride_free_s"], lambda rs: target - rs, to_door) if arrive_by else factor_at(t0, to_door)
             e.update(ride_tf=f, ride_s=e["ride_free_s"] * f, ride_source=osrm_label(f) if e["osrm"] else "estimate")
-        taxi_wait_s = int(((area or {}).get("taxi_wait_min") or (30 if (area or {}).get("uber") == "no" else 0)) * 60)
         egrid = Grid(net.stop_lat, net.stop_lon, used, FINAL_RIDE_WALK_M, d_lat)
         for e in pick:
-            lead_e = PLATFORM_S + max(wait_s, taxi_wait_s) + int(e["ride_s"])
+            e["area"] = None if d_foreign else final_ride_area(region, (e["lat"], e["lon"]), (d_lat, d_lon))
+            lead_e = PLATFORM_S + max(wait_s, area_wait_s(e["area"])) + int(e["ride_s"])
             eg = {}
             for st in egrid.near(e["lat"], e["lon"]):   # walk off the vehicle to the pickup point
                 w = haversine_m(e["lat"], e["lon"], net.stop_lat[st], net.stop_lon[st])
@@ -4026,23 +4521,34 @@ def plan(args):
                     eg[st] = walk_s(w) + lead_e
             e["scan"] = ProfileScan(net, eg, foot, min_change_s, change_at)
             ep = with_fee_places(pricing_at(region, e["lat"], e["lon"], fpricing, country=d_cc), region)
-            if (area or {}).get("uber") == "no" and taxi_pricing(region, area):
-                ep = taxi_pricing(region, area)   # no ride-hail at the destination: a local taxi
+            if (e["area"] or {}).get("uber") == "no" and taxi_pricing(region, e["area"]):
+                ep = taxi_pricing(region, e["area"])   # no ride-hail where the ride starts: a local taxi
             e["pricing_label"], e["pricing"] = ep.get("label", ""), ep
             e["cost"] = ride_cost(ep, e["ride_km"], e["ride_s"], ((e["lat"], e["lon"]), (d_lat, d_lon)))
         if pick:
             log("finish with a ride: %d drop points within %.0f km of the destination"
                 % (len(pick), final_m / 1000.0))
 
+    left = {}   # stops across the border that a ride from either end could reach on this side: name them
+    for s in over:
+        for lat, lon, reach, end in ((o_lat, o_lon, radius_m, "origin"),
+                                     (d_lat, d_lon, max(dest_m, final_m), "destination")):
+            m = haversine_m(lat, lon, net.stop_lat[s], net.stop_lon[s])
+            if m <= reach and m < left.get(net.stop_name[s], (INF,))[0]:
+                left[net.stop_name[s]] = (m, end)
+    if left:
+        names = ["%s (%.1f km from the %s)" % (n, m / 1000.0, end) for n, (m, end)
+                 in sorted(left.items(), key=lambda x: x[1])]
+        warnings.append("stops across the border were left out: %s%s. A ride or a walk there would cross it, which "
+                        "this plan cannot price or time."
+                        % (", ".join(names[:3]), " and %d more" % len(names[3:]) if names[3:] else ""))
+
     # ---- candidate hubs: every served stop within ride radius, clustered
     cand = []
-    stations = {st for (dep, arr, s0, s1, ti, *_r) in net.conns if net.trips[ti][4] in (0, 1, 2, 12)
-                for st in (s0, s1)}
     for s in used:
         if scan.has_service(s) or any(e["scan"].has_service(s) for e in pick):
             d = haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
-            # a rail station just past the radius beats a local stop beside it
-            if d <= radius_m or (s in stations and d <= STATION_RADIUS_FACTOR * radius_m):
+            if d <= hub_reach(s):
                 cand.append((d, s))
     cand.sort()
     clusters = cluster_stops(net, cand)
@@ -4067,15 +4573,16 @@ def plan(args):
             warnings.append("no hub within %.1f km has known parking; try a larger --radius-km or --access ride."
                             % (radius_m / 1000.0))
 
-    def best_on(c, sc):
+    def best_on(c, sc, due=None):
         """depart mode: (arrival, stop, ready, slack: t0 + slack is the latest booking). arrive-by mode: (latest
-        booking, stop, board, arrival). Ties go to the stop that leaves more slack."""
+        booking, stop, board, arrival), there by `due` (default: the deadline less the spare minutes). Ties go to the
+        stop that leaves more slack. A start on foot ("walk") has no ride or wait before the walk to the stop."""
         best = None
         for s in c["stops"]:
             extra = walk_s(haversine_m(c["lat"], c["lon"], net.stop_lat[s], net.stop_lon[s]))
-            lead = first_wait_s + int(c["ride_s"]) + board_s + extra + safety_s
+            lead = (0 if c.get("walk") else first_wait_s + int(c["ride_s"]) + board_s) + extra + safety_s
             if arrive_by:
-                r = sc.latest_departure(s, target)
+                r = sc.latest_departure(s, target if due is None else due)
                 if r and r[0] - lead >= t0 and (best is None or r[0] - lead > best[0]):
                     best = (r[0] - lead, s, r[0], r[1])
             else:
@@ -4255,12 +4762,15 @@ def plan(args):
         """The first ride to stop s, for its price: the stop to board at, not the middle of its group of stops."""
         return (o_lat, o_lon), (net.stop_lat[s], net.stop_lon[s])
 
-    def make_option(c, sc=None, result=None):
+    def make_option(c, sc=None, result=None, legs=None):
+        """The option that starts at hub c with its `result`. legs: these instead of the fastest ones from there."""
         sc = sc or scan
         if arrive_by:
             book, s, dep, arr = result or c["result"]
-            _, legs = sc.journey(s, dep)
+            legs = legs or sc.journey(s, dep)[1]
             earlier = sc.latest_departure(s, arr - 60)
+            while earlier and earlier[0] >= dep:   # the same vehicle with a faster change further on is no backup
+                earlier = sc.latest_departure(s, earlier[1] - 60)
             backup = None
             e_book = ride_at(c, earlier[0] - (dep - book))[0] if earlier else None   # booked earlier: its own traffic
             if earlier and e_book >= now_s:   # only if it can still be booked
@@ -4272,7 +4782,7 @@ def plan(args):
             book, ride_s, ride_tf = ride_at(c, book)   # settled already for the main result; a finish result moves
         else:
             arr, s, ready = (result or c["result"])[:3]
-            _, legs = sc.journey(s, ready)
+            legs = legs or sc.journey(s, ready)[1]
             board = legs[0]["depart"] if legs else ready
             cutoff = legs[0].get("be_there_by", board) if legs else board   # be at the stop by
             book, ride_s, ride_tf = ride_at(c, cutoff - (ready - t0), t0)   # the ride in the traffic after booking
@@ -4282,7 +4792,7 @@ def plan(args):
             stretch = None
             if safety_s:
                 s_arr, s_legs = sc.journey(s, ready - safety_s)
-                if s_arr < arr and s_legs:
+                if s_arr < arr and s_legs and s_legs[0]["depart"] < board:
                     stretch = {"board": s_legs[0]["depart"], "arrive": s_arr, "route": leg_name(s_legs[0]),
                                "slack_min": round((s_legs[0].get("be_there_by", s_legs[0]["depart"])
                                                    - (ready - safety_s)) / 60.0, 1),
@@ -4405,7 +4915,7 @@ def plan(args):
     }
 
     # ---- transit-only baseline (same safety margin as the ride options; must still be catchable)
-    transit_only, near_origin, missed_dep = None, [], None
+    transit_only, near_origin, missed_dep, no_transit = None, [], None, None
     for s in used:
         d = haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
         if d > args.origin_walk_m:
@@ -4472,8 +4982,9 @@ def plan(args):
                 sec *= factor_at(t0 + first_wait_s, ((o_lat, o_lon), (net.stop_lat[s_first], net.stop_lon[s_first])))
             ride_lead = first_wait_s + int(sec) + PLATFORM_S + safety_s
             book, dep, arr_sr = first_cut - ride_lead, first_dep, transit_only["arrive"]
-            if book < now_s - 60:   # too late to ride to this departure: use the next one it can make
-                arr_sr, legs_sr = scan.journey(s_first, now_s + ride_lead)
+            # too late to ride to this departure, or only by booking before the time asked: the next one it can make
+            if book < (now_s - 60 if arrive_by else t0):
+                arr_sr, legs_sr = scan.journey(s_first, (now_s if arrive_by else t0) + ride_lead)
                 dep = legs_sr[0]["depart"] if legs_sr else None
                 book = legs_sr[0].get("be_there_by", dep) - ride_lead if dep is not None else None
             if book is not None and c is not None:   # the ride in the traffic after booking
@@ -4488,17 +4999,18 @@ def plan(args):
         warnings.append("transit only is no longer possible: its last workable departure needed leaving by %s."
                         % fmt_t(missed_dep))
     elif not egress:
-        warnings.append("transit only cannot reach the door: %s (see FINISH WITH A RIDE)." % near_txt)
+        no_transit = "transit only cannot reach the door: %s" % near_txt
     elif near_origin:
-        warnings.append("%d stops within %d m of the origin have departures in the window, but none of them reaches "
-                        "the destination in time. Transit only does not work at this hour; try --max-hours or "
-                        "another time." % (len(set(net.stop_name[s] for s in near_origin)), args.origin_walk_m))
+        no_transit = ("%d stops within %d m of the origin have departures in the window, but none of them reaches the "
+                      "destination in time. Transit only does not work at this hour"
+                      % (len(set(net.stop_name[s] for s in near_origin)), args.origin_walk_m))
     elif any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for pts in net.idle_stops.values() for a, b in pts):
         idle = [lbl for lbl, pts in net.idle_stops.items()
                 if any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for a, b in pts)]
-        warnings.append("the stops near the origin have no service on %s (%s), so the transit-only baseline is "
-                        "missing; the ride options below start from hubs that do run." % (day.isoformat(),
-                                                                                          ", ".join(idle)))
+        when = "on %s" % day.isoformat() if t_end < 86400 else "between %s and %s" % tuple(
+            (day0 + dt.timedelta(seconds=x)).strftime("%a %Y-%m-%d %H:%M") for x in (t0, t_end))
+        warnings.append("the stops near the origin have no service %s (%s), so the transit-only baseline is "
+                        "missing; the ride options below start from hubs that do run." % (when, ", ".join(idle)))
     elif any(haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m for pts in net.feed_stops.values() for a, b in pts):
         n_near = sum(1 for pts in net.feed_stops.values() for a, b in pts
                      if haversine_m(o_lat, o_lon, a, b) <= args.origin_walk_m)
@@ -4514,27 +5026,39 @@ def plan(args):
 
     # ---- ranking
     options = [make_option(c) for c in clusters if c["result"]]
+    hub_of = dict(zip(map(id, options), (id(c) for c in clusters if c["result"])))
+
+    def hubs(opts):
+        """The hubs of these options. One can have two: its fastest connection, and one that stays on (see stay_on)."""
+        return {hub_of[id(o)] for o in opts}
+
     for o in options:   # every option ranks on its first leg + fare (car: car_rank_cost; ride: ride + fare)
         add_fare(o)
         name_last_train(o["legs"])
+    # only options that can be listed set the bound: bookable, and ride + fare under riding all the way (over it by as
+    # much as a --min-saving below 0 allows)
+    most = ride_all["cost"] - min(min_save, 0.0)
+    exact = [o["transit_fare"] for o in options if fare_exact(o) and o["book_by"] >= now_s - 60
+             and o["ride_cost"] + o["transit_fare"] < most]
+    fare_bound = max(exact) if exact else 0.0
+
+    def fare_cost(o, bound):
+        """The fare for ranking. One that is unknown, partly unknown, in another currency or approximate counts as at
+        least `bound`, the dearest exact fare among the options that can be listed (0 when none is known), not as
+        exact."""
+        if not o.get("fare_parts"):   # no transit leg to pay for
+            return 0.0
+        if fare_exact(o):
+            return o["transit_fare"]
+        part = o.get("transit_fare") if (o.get("fare_currency") or ride_cur) == ride_cur else None
+        return max(part or 0.0, bound)
+
     if car:
         cost_of = car_rank_cost
     else:
-        # only options that can be listed (bookable, ride + fare under riding all the way) set the bound
-        exact = [o["transit_fare"] for o in options if fare_exact(o) and o["book_by"] >= now_s - 60
-                 and o["ride_cost"] + o["transit_fare"] < ride_all["cost"]]
-        fare_bound = max(exact) if exact else 0.0
-
         def cost_of(o):
-            """Ride mode: ride + fare. A fare that is unknown, partly unknown, in another currency or approximate
-            counts as at least the dearest exact fare among the options cheaper than riding all the way (0 when
-            none is known), not as exact."""
-            if not o.get("fare_parts"):   # no transit leg to pay for
-                return o["ride_cost"]
-            if fare_exact(o):
-                return o["ride_cost"] + o["transit_fare"]
-            part = o.get("transit_fare") if (o.get("fare_currency") or ride_cur) == ride_cur else None
-            return o["ride_cost"] + max(part or 0.0, fare_bound)
+            """Ride mode: ride + fare (see fare_cost)."""
+            return o["ride_cost"] + fare_cost(o, fare_bound)
     if arrive_by:
         ride_all["book_by"] = target - int(ride_all["ride_s"]) - first_wait_s
         ride_all["arrive"] = target
@@ -4588,15 +5112,146 @@ def plan(args):
                 "transit_fare": o.get("transit_fare"), "place_fee": o["place_fee"]}
             if car:
                 transit_only["ride_instead"]["parking"] = o.get("parking")
+
+    def saves(o):
+        """Whether option o costs enough less than riding (driving) all the way."""
+        if car:
+            return ride_all["cost"] - o.get("drive_cost", o["ride_cost"]) >= min_save
+        # ride + fare; with --min-saving 0 or less, a dearer hub stays only if faster
+        faster = o["book_by"] > ride_all["book_by"] if arrive_by else o["arrive"] < ride_all["arrive"]
+        return ride_all["cost"] - cost_of(o) >= min_save or (min_save <= 0 and faster)
+
+    # costs within one step (about 5% of the full ride, at least 1 currency unit) count as equal
+    step = max(1.0, 0.05 * ride_all["cost"])
+
+    # ---- finish with a ride: transit to a stop short of the destination, then a ride for the rest.
+    # One scan per drop-off point keeps it cost-aware: a single scan would always pick the earliest
+    # arrival, which is usually "leave the bus early and ride far".
+    finish, finish_info = [], None
+    mixes, late = [], set()   # late: (drop point, arrival of its last vehicle) of plans past the deadline
+    through = []   # the plans that stay on a vehicle a mix gets off
+    if final_m > 0:
+        starts = [c for c in clusters if c["ride_source"] != "estimate" or not osrm_ok]
+        # on foot each stop is a start of its own: two stops can meet the same last bus at very different fares
+        starts += [{"lat": o_lat, "lon": o_lon, "ride_s": 0.0, "ride_km": 0.0, "ride_source": "walk", "stops": [s],
+                    "walk": True} for s in used
+                   if haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s]) <= args.origin_walk_m]
+
+        def final_adjust(e, arr):
+            """The final ride starts when the plan gets there, not at the start of the trip (or, arrive-by, one ride
+            before the deadline). (arrival, ride seconds, factor) with the ride in the traffic of that time."""
+            f = factor_at(arr - e["ride_s"], ((e["lat"], e["lon"]), (d_lat, d_lon)))
+            if f == e["ride_tf"]:
+                return arr, e["ride_s"], f
+            return arr - e["ride_s"] + e["ride_free_s"] * f, e["ride_free_s"] * f, f
+
+        for k, e in enumerate(pick):
+            for c in starts:
+                res = best_on(c, e["scan"]) if c.get("walk") else c["fresults"][k]
+                while res:
+                    arr = res[3] if arrive_by else res[0]
+                    arrive, ride_s, f = final_adjust(e, arr)
+                    if not arrive_by or arrive <= target:
+                        break
+                    late.add((k, arr))   # the traffic of its own hour makes it miss the deadline: the one before it
+                    res = best_on(c, e["scan"], arr - 60)
+                if not res:
+                    continue
+                book, first_c = (res[0] if arrive_by else None), 0.0
+                if not c.get("walk"):   # the ride in the traffic after its own booking (make_option does the same)
+                    book, rs, _f = ride_at(c, res[0]) if arrive_by else ride_at(c, t0 + res[3], t0)
+                    first_c = first_cost(c, c["ride_km"], rs, ride_ends(res[1]))
+                if arrive_by and book < now_s - 60:   # its ride or walk would have had to start already
+                    continue
+                cost = e["cost"] if ride_s == e["ride_s"] else ride_cost(
+                    e["pricing"], e["ride_km"], ride_s, ((e["lat"], e["lon"]), (d_lat, d_lon)))
+                mixes.append({"key": (k, arr), "time": -book if arrive_by else arrive, "arrive": arrive, "start": c,
+                              "drop": e, "res": res, "ride_s": ride_s, "ride_tf": f, "final_cost": cost,
+                              "first_cost": first_c, "book_by": book, "ride_cost": first_c + cost})
+
+        def price(m):
+            """Add the legs and their fare."""
+            m["legs"] = m["drop"]["scan"].journey(m["res"][1], m["res"][2])[1]
+            return add_fare(m)
+
+        def total(m):
+            return m["ride_cost"] + fare_cost(m, bound)
+
+        # rides + fare against going all the way, like the hubs above, and a gain over transit only
+        limit, bound = ride_all["cost"] - min_save, fare_bound
+        to_time = (-transit_only["leave_by"] if arrive_by else transit_only["arrive"]) if transit_only else INF
+        gains = sorted((m for m in mixes if m["time"] <= to_time - gain_s), key=lambda m: (m["time"], m["ride_cost"]))
+        cands, dear, least, best = [], [], {}, INF   # least: vehicle and stop -> its lowest cost; best: so far
+        for m in gains:
+            low = m["ride_cost"]
+            if low > limit:
+                dear.append(m)
+            elif low < best + step:   # else one that is no slower is cheaper, whatever this one's fare
+                cands.append(price(m))
+                if fare_exact(m):
+                    best = min(best, total(m))
+                continue
+            least[m["key"]] = min(least.get(m["key"], INF), low)
+        bound = max([bound] + [m["transit_fare"] for m in cands
+                               if fare_exact(m) and m["ride_cost"] + m["transit_fare"] < most])
+
+        # A mix can get off a vehicle that goes on to the door and is there no later than the ride (or in time for the
+        # deadline). The plan then is to stay on it. A hub has one connection in the list, the fastest, and that can be
+        # another and dearer one, so the plan that stays on joins the list here and is ranked like any other.
+        on_trip = {}
+        for m in cands:
+            m["last"] = max(i for i, lg in enumerate(m["legs"]) if lg["type"] == "ride")
+            on_trip[m["legs"][m["last"]]["trip_key"]] = []
+        for i, conn in enumerate(net.conns if cands else ()):
+            if conn[4] in on_trip:
+                on_trip[conn[4]].append(i)
+
+        def stay_on(m):
+            """The plan of m with its last vehicle ridden on to the door instead of the last ride; None when it does
+            not go there, is there later (with a deadline: too late), or is no plan to list (--min-gain-min,
+            --min-saving)."""
+            lg, c, conns = m["legs"][m["last"]], m["start"], net.conns
+            if c.get("walk"):   # on foot: the transit-only baseline is no worse
+                return None
+            on = on_trip[lg["trip_key"]]
+            up = next((i for i in on if (conns[i][0], conns[i][2]) == (lg["depart"], lg["from_idx"])), None)
+            off = next((conns[i][7] for i in on if (conns[i][1], conns[i][3]) == (lg["arrive"], lg["to_idx"])), None)
+            if up is None or off is None:
+                return None
+            there, i = min(((conns[i][1] + egress[conns[i][3]], i) for i in on
+                            if conns[i][7] > off and conns[i][6] and conns[i][3] in egress), default=(INF, None))
+            if there > (target if arrive_by else m["arrive"]):
+                return None
+            x = {"start": c, "arrive": there, "book_by": m["book_by"], "ride_cost": round(m["first_cost"], 2),
+                 "result": m["res"][:3] + (there,) if arrive_by else (there,) + m["res"][1:],
+                 "legs": m["legs"][:m["last"]] + [scan.ride_leg(up, i), {"type": "walk", "to": "destination",
+                                                                         "seconds": egress[conns[i][3]]}]}
+            if car:
+                x.update(drive_cost=round(c["ride_km"] * cpk, 2),
+                         parking_unknown=bool(c.get("parking")) and c["parking"].get("cost") is None)
+            add_fare(x)
+            return x if beats_transit(x) and saves(x) else None
+
+        door = tolerant_front([(front_time(o), cost_of(o)) for o in rankable] + (
+            [(to_time, fare_cost(transit_only, fare_bound))] if transit_only else []),
+            lambda x: x[0], lambda x: x[1], 0.0)
+        for m in cands:
+            m["stay"] = stay_on(m)
+        better = [x for x in (m["stay"] for m in cands) if x
+                  and not any(at <= front_time(x) and cost <= cost_of(x) for at, cost in door)]
+        for x in tolerant_front(better, front_time, cost_of, step):
+            o = add_fare(make_option(x["start"], result=x["result"], legs=x["legs"]))
+            name_last_train(o["legs"])
+            hub_of[id(o)] = id(x["start"])
+            through.append(o)
+        options += through
+        rankable += through
+
+    # ---- the plans that end at the door
     pre = [o for o in rankable if beats_transit(o)]
-    if car:
-        useful = [o for o in pre if ride_all["cost"] - o.get("drive_cost", o["ride_cost"]) >= min_save]
-    else:   # ride + fare against riding all the way; with --min-saving 0 or less, a dearer hub stays only if faster
-        faster = ((lambda o: o["book_by"] > ride_all["book_by"]) if arrive_by
-                  else (lambda o: o["arrive"] < ride_all["arrive"]))
-        useful = [o for o in pre if ride_all["cost"] - cost_of(o) >= min_save or (min_save <= 0 and faster(o))]
-    hidden_gain = len(rankable) - len(pre)
-    hidden_save = len(pre) - len(useful)
+    useful = [o for o in pre if saves(o)]
+    hidden_gain = len(hubs(rankable) - hubs(pre))
+    hidden_save = len(hubs(pre) - hubs(useful))
     if hidden_save:
         hint = " (use --min-saving 0 to show them)" if args.min_saving is None else ""
         if min_save > 0:
@@ -4615,10 +5270,10 @@ def plan(args):
         warnings.append("%d hubs hidden because they gain less than %d min over transit only (--min-gain-min)."
                         % (hidden_gain, args.min_gain_min))
 
-    # Pareto front on (ride + fare, time). Costs within one step (about 5% of the full ride, at least
-    # 1 currency unit) count as equal, so a few cents never beat a much better time. Car mode: car + fare.
-    step = max(1.0, 0.05 * ride_all["cost"])
-    pareto = tolerant_front(sorted(useful, key=rank), front_time, cost_of, step)
+    # Pareto front on (ride + fare, time). Costs within one step count as equal, so a few cents never beat a much
+    # better time. Car mode: car + fare.
+    pareto = simplest_front(tolerant_front(sorted(useful, key=rank), front_time, cost_of, step), useful, front_time,
+                            cost_of, step)
     pareto.sort(key=rank)
     keys = {id(o) for o in pareto}
     keep_rt = None   # car mode: id of the hub cheapest there and back when the one-way front leaves it out
@@ -4645,100 +5300,102 @@ def plan(args):
         firsts[first] = min(firsts.get(first, INF), cost_of(o))
         lasts[last] = min(lasts.get(last, INF), cost_of(o))
 
+    def repeats(o):
+        first, last = ride_keys(o)
+        return cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step
+
+    def room():
+        return len([r for r in runners if id(r) != keep_rt]) < max(0, args.top - len(pareto))
+
+    extra = {id(o) for o in through}
+
+    def hub_listed(o):
+        """Whether the hub of o is among the runners-up; for a plan that stays on also: whether it is listed at all."""
+        return hub_of[id(o)] in hubs(runners + (pareto if id(o) in extra else []))
+
     for o in pareto:
         listed(o)
-    runners, same_vehicle, past_top = [], 0, 0   # the last two: hubs left out without another warning
+    runners, same_vehicle, past_top = [], set(), set()   # the last two: hubs left out without another warning
     for o in sorted(useful, key=rank):
         if id(o) in keys:
             continue
-        first, last = ride_keys(o)
         if id(o) == keep_rt:   # the round-trip keep: exempt from the same-vehicle rule and --top
             runners.append(o)
             continue
-        if cost_of(o) > min(firsts.get(first, INF), lasts.get(last, INF)) - step:
-            same_vehicle += 1
+        if room() and not repeats(o) and not hub_listed(o):   # an equal with fewer vehicles goes first, and can make
+            # o a repeat
+            x = simplest(o, [x for x in useful if id(x) not in keys and id(x) != keep_rt and not repeats(x)],
+                         front_time, cost_of, step)
+            if x is not o:
+                listed(x)
+                runners.append(x)
+                keys.add(id(x))
+        if hub_listed(o):
             continue
-        if len([r for r in runners if id(r) != keep_rt]) >= max(0, args.top - len(pareto)):
-            past_top += 1
-            continue
-        listed(o)
-        runners.append(o)
+        if repeats(o):
+            same_vehicle |= hubs([o])
+        elif not room():
+            past_top |= hubs([o])
+        else:
+            listed(o)
+            runners.append(o)
+            keys.add(id(o))
+    runners.sort(key=rank)
+    same_vehicle -= hubs(pareto + runners)
+    past_top -= hubs(pareto + runners) | same_vehicle
 
-    # ---- finish with a ride: transit to a stop short of the destination, then a ride for the rest.
-    # One scan per drop-off point keeps it cost-aware: a single scan would always pick the earliest
-    # arrival, which is usually "leave the bus early and ride far".
-    finish, finish_info = [], None
     if final_m > 0:
-        starts = [c for c in clusters if c["ride_source"] != "estimate" or not osrm_ok]
-        walk_start = {"lat": o_lat, "lon": o_lon, "ride_s": 0.0, "ride_km": 0.0, "ride_source": "walk",
-                      "stops": [s for s in used if haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])
-                                <= args.origin_walk_m], "walk": True}
-        def final_adjust(e, arr):
-            """Depart mode: the final ride starts when the plan gets there, not at the start of the trip.
-            (arrival, ride seconds, factor) with the ride in the traffic of that time."""
-            f = factor_at(arr - e["ride_s"], ((e["lat"], e["lon"]), (d_lat, d_lon)))
-            ride_s = e["ride_free_s"] * f
-            return arr - e["ride_s"] + ride_s, ride_s, f
+        # the plans that reach the door by transit: a mix that one of them beats on both time and cost is left out
+        at_door = [(front_time(o), car_rank_cost(o) if car else o["ride_cost"] + fare_cost(o, bound))
+                   for o in rankable] + ([(to_time, fare_cost(transit_only, bound))] if transit_only else [])
+        at_door = tolerant_front(at_door, lambda x: x[0], lambda x: x[1], 0.0)
 
-        raw = []   # (score, total ride cost, start, drop, result, final ride)
-        for k, e in enumerate(pick):
-            for c in starts + ([walk_start] if walk_start["stops"] else []):
-                if c.get("walk"):
-                    best = None
-                    for s in c["stops"]:
-                        lead = walk_s(haversine_m(o_lat, o_lon, net.stop_lat[s], net.stop_lon[s])) + safety_s
-                        if arrive_by:
-                            r = e["scan"].latest_departure(s, target)
-                            if r and r[0] - lead >= t0 and (best is None or r[0] - lead > best[0]):
-                                best = (r[0] - lead, s, r[0], r[1])
-                        else:
-                            arr, _c0 = e["scan"].evaluate(s, t0 + lead)
-                            if arr < INF and (best is None or arr < best[0]):
-                                best = (arr, s, t0 + lead)
-                    res, first_c = best, 0.0
-                else:
-                    res, first_c = c["fresults"][k], None
-                if not res:
-                    continue
-                if not arrive_by and res[0] >= INF:
-                    continue
-                book_r = res[0] if arrive_by else None
-                if first_c is None:   # the ride in the traffic after its own booking (make_option does the same)
-                    book_r, rs, _f = ride_at(c, res[0]) if arrive_by else ride_at(c, t0 + res[3], t0)
-                    first_c = first_cost(c, c["ride_km"], rs, ride_ends(res[1]))
-                if arrive_by and book_r < now_s - 60:   # its ride or walk would have had to start already
-                    continue
-                fr = {"ride_s": e["ride_s"], "cost": e["cost"], "source": e["ride_source"]}
-                if not arrive_by:
-                    arr2, rs2, f2 = final_adjust(e, res[0])
-                    if rs2 != e["ride_s"]:
-                        fr = {"ride_s": rs2, "source": osrm_label(f2) if e["osrm"] else "estimate",
-                              "cost": ride_cost(e["pricing"], e["ride_km"], rs2,
-                                                ((e["lat"], e["lon"]), (d_lat, d_lon)))}
-                        res = (arr2,) + tuple(res[1:])
-                score = -book_r if arrive_by else res[0]
-                total = first_c + fr["cost"]
-                if total <= ride_all["cost"] - min_save:
-                    raw.append((score, total, c, e, res, fr))
-        # drop mixes that a plan reaching the door by transit beats on both time and ride cost, and paid
-        # rides that gain less than --min-gain-min over transit only
-        main_pts = [(-o["book_by"] if arrive_by else o["arrive"], o["ride_cost"]) for o in rankable]
-        if transit_only:
-            to_score = -transit_only["leave_by"] if arrive_by else transit_only["arrive"]
-            main_pts.append((to_score, 0.0))
-            raw = [x for x in raw if x[0] <= to_score - gain_s]
-        raw = [x for x in raw if not any(ms <= x[0] and mc <= x[1] for ms, mc in main_pts)]
-        # Pareto on (total ride cost, time), with the same cost step as the main list (ties: the later one)
-        front = tolerant_front(sorted(raw, key=lambda x: -(x[4][0] if arrive_by else x[4][2])),
-                               lambda x: x[0], lambda x: x[1], step)
+        # nobody gets off a vehicle that goes on to the door for a ride that helps neither the time nor the cost
+        aboard = {id(m) for m in cands if m["stay"] and m["stay"]["ride_cost"] + fare_cost(m["stay"], bound)
+                  <= total(m) + step}
+
+        def front_of(cost):
+            ok = [m for m in cands if cost(m) <= limit and id(m) not in aboard
+                  and not any(t <= m["time"] and c <= cost(m) for t, c in at_door)]
+            # equal cost within the same step as the main list; ties: a known fare, then the one that leaves later
+            front = tolerant_front(sorted(ok, key=lambda m: (not fare_exact(m), -m["res"][0 if arrive_by else 3])),
+                                   lambda m: m["time"], cost, step)
+            return simplest_front(front, ok, lambda m: m["time"], cost, step)
+
+        front = sorted(front_of(total), key=lambda m: m["time"])
         k = max(2, args.top // 2)
         shown = front if len(front) <= k else front[:k - 1] + front[-1:]   # fastest few and the cheapest
-        for score, total, c, e, res, fr in shown:
-            o = make_option(c, sc=e["scan"], result=res)
-            if not arrive_by:   # a later backup or stretch reaches the final ride at another hour
-                for alt in (o["backup"], o["stretch"]):
-                    if alt:
-                        alt["arrive"] = final_adjust(e, alt["arrive"])[0]
+        # the rest is counted, by vehicle and stop, with the reason. A plan left out only because its fare is not
+        # known (it would be listed at the part we know) is also named
+        seen, past = ({m["key"] for m in x} for x in (shown, front))
+        unknown = {m["key"]: m for m in front_of(lambda m: m["ride_cost"] + fare_cost(m, 0.0))
+                   if not fare_exact(m) and m["key"] not in past}
+        for m in cands:
+            least[m["key"]] = min(least.get(m["key"], INF), total(m))
+        hidden = dict.fromkeys(FINISH_HIDDEN, 0)
+        for key in {m["key"] for m in mixes} - seen:
+            hidden["unknown_fare" if key in unknown else "past_top" if key in past else "gain" if key not in least else
+                   "dear" if least[key] > limit else "beaten"] += 1
+
+        def brief(m):
+            """What a plan that is not listed would be: where its last ride starts, the cost and the time."""
+            m = m if "legs" in m else price(m)
+            lg = [lg for lg in m["legs"] if lg["type"] == "ride"][-1]
+            return {"from": lg["to"], "ride_cost": round(m["ride_cost"], 2), "total": round(total(m), 2),
+                    "fare_unknown": sorted({p["agency"] for p in m["fare_parts"] if p["fare"] is None}),
+                    "book_by": -m["time"] if arrive_by else None, "arrive": m["arrive"]}
+
+        hidden.update(unknown=[brief(m) for m in sorted(unknown.values(), key=lambda m: m["ride_cost"])],
+                      min_saving=round(min_save, 2), min_gain_min=args.min_gain_min, top=args.top)
+        for m in shown:
+            c, e = m["start"], m["drop"]
+            o = make_option(c, sc=e["scan"], result=m["res"])
+            o["arrive"] = m["arrive"]
+            for name in ("backup", "stretch"):   # another departure reaches the final ride at another hour
+                if o[name]:
+                    o[name]["arrive"] = final_adjust(e, o[name]["arrive"])[0]
+                    if arrive_by and o[name]["arrive"] > target:
+                        o[name] = None
             if c.get("walk"):
                 o.update(hub="walk to %s" % (o["legs"][0]["from"] if o["legs"] else "the first stop"),
                          ride_km=0.0, ride_min=0.0, ride_cost=0.0, ride_source="walk", uber=None, check_drive=None)
@@ -4748,57 +5405,101 @@ def plan(args):
                 o["legs"].pop()
             last = next((lg for lg in reversed(o["legs"]) if lg["type"] == "ride"), None)
             drop_name = last["to"] if last else net.stop_name[e["stops"][0]]
+            a = e["area"] or {}
             o["final_ride"] = {"from": drop_name, "lat": e["lat"], "lon": e["lon"], "km": round(e["ride_km"], 1),
                                "priced_with": e.get("pricing_label", ""),
-                               "min": round(fr["ride_s"] / 60.0, 1), "source": fr["source"],
-                               "cost": round(fr["cost"], 2), "book_at": last["arrive"] if last else None,
+                               "min": round(m["ride_s"] / 60.0, 1),
+                               "source": osrm_label(m["ride_tf"]) if e["osrm"] else "estimate",
+                               "cost": round(m["final_cost"], 2), "book_at": last["arrive"] if last else None,
                                "place_fee": round(sum(place_fees(e["pricing"].get("fee_places"),
                                                                  ((e["lat"], e["lon"]), (d_lat, d_lon))))
                                                   * (1.0 + e["pricing"].get("tax", 0.0)), 2),
-                               "service": (area or {}).get("service", "Uber/Lyft"),
-                               "prebook": (area or {}).get("uber") in ("no", "sparse"),
+                               "service": a.get("service", "Uber/Lyft"),
+                               "prebook": a.get("uber") in ("no", "sparse"),
                                # no Uber link where the region file says there is no ride-hail
-                               "uber": (None if (area or {}).get("uber") == "no"
+                               "uber": (None if a.get("uber") == "no"
                                         else uber_link((e["lat"], e["lon"]), (d_lat, d_lon), d_label)),
                                "check_drive": gmaps_link((e["lat"], e["lon"]), (d_lat, d_lon), "driving")}
             o["legs"].append({"type": "final_ride", "to": "destination", "from": drop_name,
-                              "seconds": int(fr["ride_s"]), "km": round(e["ride_km"], 1)})
-            o["total_ride_cost"] = round(total, 2)
+                              "seconds": int(m["ride_s"]), "km": round(e["ride_km"], 1)})
+            o["total_ride_cost"] = round(m["ride_cost"], 2)
             add_fare(o)
             finish.append(o)
+        # what the region file says about the places the listed last rides start from: taxis, and how long one takes
+        areas = {}
+        for m in shown:
+            if m["drop"]["area"]:
+                areas.setdefault(m["drop"]["area"].get("name"), m["drop"]["area"])
         finish_info = {"radius_km": round(final_m / 1000.0, 1), "drop_points": [
             {"name": net.stop_name[e["stops"][0]], "km": round(e["ride_km"], 1), "cost": round(e["cost"], 2)}
-            for e in pick], "area": area, "untried": [net.stop_name[e["stops"][0]] for e in untried]}
+            for e in pick], "area": area, "areas": list(areas.values()), "hidden": hidden,
+            "untried": [net.stop_name[e["stops"][0]] for e in untried]}
         if untried:
             warnings.append("finish with a ride tried %d stops near the destination; %d more coach or train stops "
                             "within %.0f km were not tried (%s), so a better plan through them can be missing."
                             % (len(pick), len(untried), final_m / 1000.0,
                                ", ".join(net.stop_name[e["stops"][0]] for e in untried[:3])
                                + (", ..." if len(untried) > 3 else "")))
-        if not pick:
-            warnings.append("no stop within %.0f km of the destination has arrivals in the window, so no plan "
-                            "finishes with a ride." % (final_m / 1000.0))
-        elif not finish and not options:
-            warnings.append("stops within %.0f km of the destination (%s) have arrivals, but no plan reaches them "
-                            "in the window: try an earlier start or --max-hours." % (
-                                final_m / 1000.0, ", ".join(net.stop_name[e["stops"][0]] for e in pick[:3])))
-        if pick and area and area.get("uber") == "no":
+        names = ", ".join(net.stop_name[e["stops"][0]] for e in pick[:3])
+        if not pick and not left_abroad:
+            served = any(c[6] and c[3] in in_reach for c in net.conns)
+            warnings.append("no stop within %.0f km of the destination %s in the window, so no plan finishes with a "
+                            "ride." % (final_m / 1000.0, "can be reached" if served else "has arrivals"))
+        elif pick and not finish and (not options or late or unknown or getattr(args, "final_ride", "auto") == "on"):
+            if mixes:
+                # the price or the gain is the reason, not the timetable: name the cheapest one (one left out only for
+                # its unknown fare is named already)
+                left_out = sorted(dear + [m for m in cands if total(m) > limit], key=lambda m: m["ride_cost"])
+                cheapest = None
+                for m in left_out:
+                    if cheapest and m["ride_cost"] >= total(cheapest):
+                        break
+                    m = m if "legs" in m else price(m)
+                    cheapest = m if not cheapest or total(m) < total(cheapest) else cheapest
+                warnings.append("plans that finish with a ride exist, but none is listed: %s%s." % (
+                    hidden_finish_text(hidden, ride_cur, arrive_by, car), "" if unknown or not cheapest else
+                    dropped_text(brief(cheapest), ride_all["cost"], ride_cur, arrive_by, car)))
+            elif late:
+                warnings.append("plans that finish with a ride (from %s) exist, but the last ride, in the traffic of "
+                                "its own hour, misses the deadline: try a later one." % names)
+            else:
+                warnings.append("stops within %.0f km of the destination (%s) have arrivals, but no plan reaches them "
+                                "in the window: try %s or --max-hours." % (
+                                    final_m / 1000.0, names, "a later deadline" if arrive_by else "an earlier start"))
+        for a in areas.values():
             # say what the region file says: which taxis it lists (with their own caveats) and the area note
+            taxis = taxis_text(a)
+            if a.get("uber") == "no":
+                warnings.append("there is no ride-hail near %s%s. %s The plan allows %d min for a pre-booked taxi to "
+                                "arrive; confirm one will come before relying on a plan that finishes with a ride."
+                                % (a.get("name", "the destination"),
+                                   (" (area note: %s)" % a["note"].rstrip(".")) if a.get("note") else "",
+                                   ("Taxis listed: %s." % taxis) if taxis else "No taxi is listed for it.",
+                                   area_wait_s(a) // 60))
+            elif a.get("uber") == "sparse":
+                warnings.append("ride-hail near %s is sparse: book the final ride ahead (Uber Reserve) or call a local "
+                                "taxi (see FINISH WITH A RIDE)." % a.get("name", "the destination"))
+        # easier to get there than away: say so, with the taxis unless the lines above list them
+        there = (area or {}).get("uber")
+        if any((m["drop"]["area"] or {}).get("uber") not in (("no",) if there == "no" else ("no", "sparse"))
+               for m in shown if there in ("no", "sparse")):
             taxis = taxis_text(area)
-            warnings.append("there is no ride-hail near %s%s. %s The plan allows %d min for a pre-booked taxi to "
-                            "arrive; confirm one will come before relying on a plan that finishes with a ride."
-                            % (area.get("name", "the destination"),
-                               (" (area note: %s)" % area["note"].rstrip(".")) if area.get("note") else "",
-                               ("Taxis listed: %s." % taxis) if taxis else "No taxi is listed for it.",
-                               taxi_wait_s // 60))
-        elif pick and area and area.get("uber") == "sparse":
-            warnings.append("ride-hail near %s is sparse: book the final ride ahead (Uber Reserve) or call a local "
-                            "taxi (see FINISH WITH A RIDE)." % area.get("name", "the destination"))
+            warnings.append("ride-hail can take you to %s, but %s.%s" % (
+                area.get("name", "the destination"),
+                "there is none there, so there may be no ride back: arrange it before you go" if there == "no" else
+                "it is sparse there: arrange the ride back before you go", "" if area.get("name") in areas else
+                " Taxis listed: %s." % taxis if taxis else " No taxi is listed for it."))
 
+    if no_transit:
+        warnings.append(no_transit + ("; plans that end with a ride get there (see FINISH WITH A RIDE)." if finish else
+                                      "." if not egress else "; try --max-hours or another time."))
+    if options and not (pareto or runners or transit_only or finish or car) and final_m <= 0 \
+            and getattr(args, "final_ride", "auto") == "auto":   # the quick check before routing expected one
+        warnings.append("no plan that ends at the door is listed; --final-ride on also tries a ride for the last part.")
     if not options and not finish:
-        warnings.append("no hub within %.1f km reaches the destination between %s and %s. Try a longer "
-                        "--max-hours, another time, or a larger --radius-km." % (radius_m / 1000.0, fmt_t(t0),
-                                                                                 fmt_t(t_end)))
+        warnings.append("no hub within %.1f km reaches the destination between %s and %s.%s"
+                        % (radius_m / 1000.0, fmt_t(t0), fmt_t(t_end), "" if mixes else
+                           " Try a longer --max-hours, another time, or a larger --radius-km."))
 
     # ---- second opinion: Transitous transit-only from the origin, and from each of the top hubs
     crosscheck = None
@@ -4815,11 +5516,22 @@ def plan(args):
         crosscheck = {"source": "Transitous (transitous.org, non-commercial, best effort)", "transit_only": None,
                       "hubs": [], "attribution": TRANSITOUS_SOURCES_URL}
 
-        def ask(point, at, by):
+        outside = []   # per start without a trip in the window: the nearest one Transitous has
+
+        def ask(point, at, by, start):
             its, how = transitous(point, (d_lat, d_lon), at, by, tzname, region)
             crosscheck["timezone_from"] = how
             inside = [i for i in its if lo_ok <= i["arrive_dt"] <= hi_ok]
-            if its and not inside:
+            # trips that all start after the time asked, or all end before the deadline, are real trips too late or
+            # too early for this one; anything else outside the window points to the clock
+            if its and not inside and how != "machine clock" and (
+                    all(i["arrive_dt"] < lo_ok for i in its) if by else
+                    all(i["depart_dt"] >= at and i["arrive_dt"] > hi_ok for i in its)):
+                i = (max if by else min)(its, key=lambda i: i["depart_dt"])
+                outside.append("from %s its %s leaves %s and arrives %s" % (
+                    start, "last" if by else "first", i["depart_dt"].strftime("%a %H:%M"),
+                    i["arrive_dt"].strftime("%a %H:%M")))
+            elif its and not inside:
                 warnings.append("Transitous answers fall outside the requested time window (time zone problem?); "
                                 "they were not compared.")
             return inside
@@ -4850,23 +5562,32 @@ def plan(args):
 
         try:
             # depart mode: our transit only leaves after the walk plus safety_s; Transitous adds its own walk
-            b = pick(ask((o_lat, o_lon), goal if arrive_by else depart + dt.timedelta(seconds=safety_s), arrive_by),
-                     arrive_by)
+            b = pick(ask((o_lat, o_lon), goal if arrive_by else depart + dt.timedelta(seconds=safety_s), arrive_by,
+                         "the origin"), arrive_by)
             ours_b = transit_only["legs"][0]["depart"] if transit_only and transit_only["legs"] else None
             v = verdict(b, ours_b, transit_only["arrive"]) if transit_only else (
                 "no itinerary found" if b is None else "Transitous found one; this data did not")
             crosscheck["transit_only"] = {"transitous": summary(b), "verdict": v}
         except Exception as e:  # noqa: BLE001
             warnings.append("Transitous cross-check (transit only) failed: %s" % e)
-        for o in (pareto + runners)[:3]:
+        asked = []   # Transitous knows no fares: what it finds from a hub is compared with the fastest from there
+        for o in pareto + runners:
+            o = next(x for x in options if hub_of[id(x)] == hub_of[id(o)])   # the plans that stay on come last
+            if o not in asked:
+                asked.append(o)
+        for o in asked[:3]:
             try:
                 at = goal if arrive_by else to_dt(o["board"]) - dt.timedelta(minutes=2)
-                b = pick(ask((o["hub_lat"], o["hub_lon"]), at, arrive_by), arrive_by)
+                b = pick(ask((o["hub_lat"], o["hub_lon"]), at, arrive_by, o["hub"]), arrive_by)
                 crosscheck["hubs"].append({"hub": o["hub"], "transitous": summary(b),
                                            "ours": {"board": fmt_t(o["board"]), "arrive": fmt_t(o["arrive"])},
                                            "verdict": verdict(b, o["board"], o["arrive"])})
             except Exception as e:  # noqa: BLE001
                 warnings.append("Transitous cross-check from %s failed: %s" % (o["hub"], e))
+        if outside:
+            warnings.append("Transitous found no trip in the time window: %s.%s" % (
+                "; ".join(outside), " Check the trips in this answer on the operator's own schedule."
+                if transit_only or options else ""))
         flagged = [h["hub"] for h in crosscheck["hubs"] if "check its route" in h["verdict"]]
         if crosscheck["transit_only"] and "check its route" in crosscheck["transit_only"]["verdict"]:
             flagged.append("transit only")
@@ -4877,17 +5598,18 @@ def plan(args):
     # hand-entered times the region file marks as projected: one WARNING per feed used by a shown option, and
     # one per doubtful trip ("check" note) on a shown leg
     shown = pareto + runners + finish + ([transit_only] if transit_only else [])
-    assumed_feeds, checks = [], []
+    assumed_feeds, checks = {}, []
     for o in shown:
         for lg in o.get("legs") or []:
-            if lg.get("assumed") and lg["feed"] not in assumed_feeds:
-                assumed_feeds.append(lg["feed"])
+            if lg.get("assumed"):   # the date it leaves on: an arrive-by plan can start the day before its deadline
+                assumed_feeds.setdefault(lg["feed"], set()).add(
+                    (day0 + dt.timedelta(seconds=lg["depart"])).date().isoformat())
             if lg.get("check") and (lg["feed"], lg["check"]) not in checks:
                 checks.append((lg["feed"], lg["check"]))
-    for label in assumed_feeds:
+    for label, dates in assumed_feeds.items():
         note = net.assumed_notes.get(label)
         warnings.append("%s: the times used on %s are assumed%s, not from a published timetable. Confirm them on "
-                        "the operator's site before relying on them." % (label, day.isoformat(),
+                        "the operator's site before relying on them." % (label, " and ".join(sorted(dates)),
                                                                          " (%s)" % note if note else ""))
     for label, check in checks:
         warnings.append("%s: %s before relying on this leg." % (label, check))
@@ -4896,11 +5618,12 @@ def plan(args):
         "mode": "arrive_by" if arrive_by else "depart",
         "depart": ("arrive by " + deadline.strftime("%a %Y-%m-%d %H:%M")) if arrive_by
         else depart.strftime("%a %Y-%m-%d %H:%M"),
+        "base_date": day.isoformat(),   # the day the clock times count from
         "deadline": t_end if arrive_by else None,
         "ride_all": ride_all, "transit_only": transit_only, "transit_competitive": transit_competitive,
         "min_gain_min": args.min_gain_min,
         "pareto": pareto, "others": runners, "finish_with_ride": finish, "finish_info": finish_info,
-        "hidden_hubs": {"same_vehicle": same_vehicle, "past_top": past_top, "top": args.top},
+        "hidden_hubs": {"same_vehicle": len(same_vehicle), "past_top": len(past_top), "top": args.top},
         "hubs_routed": None if routed is None else {"osrm": routed[0], "estimate": routed[1]},
         "all_options": sorted(options, key=rank) if args.all else None,
         "crosscheck": crosscheck,
@@ -4988,10 +5711,10 @@ def fare_text(o, cur_ride, has_region, rules_on=False):
         for p in known:
             if p.get("note") and not p["fare"]:
                 each.append("%s %s" % (p["agency"], p["note"]))
-            elif p.get("approx"):   # one point on a distance or zone scale
-                each.append("%s about %.2f (%s)" % (p["agency"], p["fare"], p["approx"]))
-            else:
-                each.append("%s %.2f" % (p["agency"], p["fare"]))
+            else:   # approx: one point on a distance or zone scale; pay: how this operator is paid
+                more = "; ".join(p[k] for k in ("approx", "pay") if p.get(k))
+                each.append("%s %s%.2f%s" % (p["agency"], "about " if p.get("approx") else "", p["fare"],
+                                             " (%s)" % more if more else ""))
         about = "about " if any(p.get("approx") for p in known) else ""
         curs = []   # free transfer legs carry no currency
         for p in known:
@@ -5113,6 +5836,71 @@ def second_opinion_lines(cc):
     return out
 
 
+FINISH_HIDDEN = ("unknown_fare", "dear", "gain", "beaten", "past_top")   # why a plan with a last ride is not listed
+
+
+def hidden_finish_text(h, cur, by, car):
+    """Why plans that finish with a ride are not listed, with a count each (a plan: one vehicle to one stop)."""
+    whole = "driving all the way" if car else "riding all the way"
+    bits = []
+    if h["unknown_fare"]:
+        names = "; ".join("rides ~%.0f %s + the %s fare, the last ride from %s, %s %s" % (
+            u["ride_cost"], cur, " and ".join(u["fare_unknown"]) or "transit", u["from"],
+            "leave by" if by else "arrive", fmt_t(u["book_by"] if by else u["arrive"])) for u in h["unknown"][:2])
+        bits.append("%d with a fare that is not known exactly, counted here as the dearest known one, so look it up "
+                    "(%s)" % (h["unknown_fare"], names))
+    if h["dear"]:
+        least = h["min_saving"]
+        bits.append("%d %s (--min-saving)" % (h["dear"], (
+            "saving less than %.0f %s against %s, fare included" % (least, cur, whole) if least > 0 else
+            "costing more than %s" % whole if least == 0 else
+            "costing over %.0f %s more than %s" % (-least, cur, whole))))
+    if h["gain"]:
+        bits.append("%d gaining less than %g min over transit only (--min-gain-min)" % (h["gain"], h["min_gain_min"]))
+    if h["beaten"]:
+        bits.append("%d no better than another plan" % h["beaten"])
+    if h["past_top"]:
+        bits.append("%d past --top %d" % (h["past_top"], h["top"]))
+    return ", ".join(bits)
+
+
+def dropped_text(b, full, cur, by, car):
+    """The cheapest plan with a last ride that its price left out, next to going all the way."""
+    unknown = " and ".join(b["fare_unknown"])
+    return ". The cheapest, with the last ride from %s, costs ~%.0f %s%s and %s %s, against ~%.0f for %s" % (
+        b["from"], b["ride_cost"] if unknown else b["total"], cur, " plus the %s fare" % unknown if unknown else "",
+        "leaves by" if by else "arrives", fmt_t(b["book_by"] if by else b["arrive"]), full,
+        "driving all the way" if car else "riding all the way")
+
+
+def competitive_note(res, cur, by, car):
+    """The NOTE for a trip where no first ride to a hub beats transit only: what does gain time, if anything. A plan
+    listed under FINISH WITH A RIDE gains --min-gain-min over transit only, so the NOTE then points to it."""
+    to, ra, fin = res["transit_only"], res["ride_all"], res.get("finish_with_ride") or []
+
+    def gain(o):
+        return ((o["book_by"] - to["leave_by"]) if by else (to["arrive"] - o["arrive"])) / 60.0
+    short = " (or the short ride to its first stop)" if to.get("short_ride") else ""
+    whole = "%s all the way gains %.0f min for ~%s" % (
+        "Driving" if car else "Riding", gain(ra),
+        "$%.2f plus parking at the destination" % ra["cost"] if car else "%.0f %s" % (ra["cost"], cur))
+    worth = gain(ra) >= (1 if car else res["min_gain_min"])
+    lead = ("no drive-to-transit hub beats transit only on time or cost" if car else
+            "no ride-to-transit hub gains %d+ min over transit only" % res["min_gain_min"] if worth or fin else
+            "no ride option gains %d+ min over transit only" % res["min_gain_min"])
+    if fin:
+        o = max(fin, key=gain)
+        known = o.get("fare_complete") and (o.get("fare_currency") or cur) == cur
+        return ("NOTE  %s, but a ride at the end gains %.0f min: see FINISH WITH A RIDE (%s %s, ~%.0f %s %s). "
+                "%sCompare it with transit only%s."
+                % (lead, gain(o), "leave by" if by else "arrive", fmt_t(o["book_by"] if by else o["arrive"]),
+                   o["total_ride_cost"] + (o["transit_fare"] if known else 0.0), cur,
+                   "in total" if known else "for the rides, plus the fare", whole + ". " if worth else "", short))
+    if worth:
+        return "NOTE  %s. %s; otherwise transit only%s." % (lead, whole, short)
+    return "NOTE  %s. Recommend transit only%s." % (lead, short)
+
+
 def render(res):
     cur = res["pricing"].get("currency", "")
     by = res.get("mode") == "arrive_by"
@@ -5121,9 +5909,12 @@ def render(res):
     car = res.get("access") == "car"
     out = []
     out.append("TRIP  %s  ->  %s" % (res["origin"]["label"], res["destination"]["label"]))
-    out.append("WHEN  %s (%s)   region: %s   %s radius: %s km   search window %s h   fares at %s rates"
+    out.append("WHEN  %s (%s)   region: %s   %s radius: %s km   search window %s h   fares at %s rates where taken"
                % (res["depart"], res.get("timezone") or "local time", res["region"] or "none",
                   "drive" if car else "ride", res["radius_km"], res.get("window_h", "?"), res.get("payment", "card")))
+    if by and res["deadline"] >= 86400 and res.get("base_date"):   # the window starts the day before the deadline
+        out.append("      clock times are on %s; (+1d) marks the day after"
+                   % dt.date.fromisoformat(res["base_date"]).strftime("%a %Y-%m-%d"))
     out.append("FEEDS  " + "; ".join("%s (%s..%s%s)" % (f["name"], f["service_from"], f["service_to"],
                                                        ", hand-entered" if f.get("hand_entered") else "")
                                      for f in res["feeds"]))
@@ -5219,21 +6010,7 @@ def render(res):
     else:
         out.append("BASELINE transit only: none found (see WARNING lines)")
     if res.get("transit_competitive"):
-        gain_all = ((to["leave_by"] - ra["book_by"]) if by else (to["arrive"] - ra["arrive"])) / 60.0 * (-1 if by else 1)
-        short = " (or the short ride to its first stop)" if to.get("short_ride") else ""
-        if gain_all >= 1 and car:
-            out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Driving all the way gains "
-                       "%.0f min for ~$%.2f plus parking at the destination; otherwise transit only."
-                       % (gain_all, ra["cost"]))
-        elif car:
-            out.append("NOTE  no drive-to-transit hub beats transit only on time or cost. Recommend transit only.")
-        elif gain_all >= res["min_gain_min"]:
-            out.append("NOTE  no ride-to-transit hub gains %d+ min over transit only. Riding all the way gains %.0f min "
-                       "for ~%.0f %s; otherwise transit only%s."
-                       % (res["min_gain_min"], gain_all, ra["cost"], cur, short))
-        else:
-            out.append("NOTE  no ride option gains %d+ min over transit only. Recommend transit only%s."
-                       % (res["min_gain_min"], short))
+        out.append(competitive_note(res, cur, by, car))
     out.append("")
 
     def block(title, opts):
@@ -5326,10 +6103,12 @@ def render(res):
 
     if by:
         block("BEST TRADE-OFFS (arrive by %s with %d min spare; no other hub is both cheaper, fare included, and lets "
-              "you leave later)" % (fmt_t(res["deadline"]), res["safety_min"]), res["pareto"])
+              "you leave later; near ties go to fewer vehicles)" % (fmt_t(res["deadline"]), res["safety_min"]),
+              res["pareto"])
         block("OTHER HUBS (latest departures, one per vehicle)", res["others"])
     else:
-        block("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier)", res["pareto"])
+        block("BEST TRADE-OFFS (no other hub is both cheaper, fare included, and earlier; near ties go to fewer "
+              "vehicles)", res["pareto"])
         block("OTHER HUBS (next fastest, one per vehicle)", res["others"])
     hid = res.get("hidden_hubs") or {}
     if hid.get("same_vehicle") or hid.get("past_top"):
@@ -5344,10 +6123,9 @@ def render(res):
     fin = res.get("finish_with_ride") or []
     if fin:
         info = res.get("finish_info") or {}
-        area = info.get("area") or {}
         out.append("FINISH WITH A RIDE (transit to a stop up to %s km out, then a ride; cheapest and fastest mixes)"
                    % info.get("radius_km", "?"))
-        if area:
+        for area in info.get("areas") or []:   # where the last rides start
             taxis = "; ".join("%s %s" % (t.get("name", ""), t.get("phone", "")) for t in area.get("taxis") or [])
             out.append("    near %s: %s%s%s" % (area.get("name", "the destination"), area.get("service"),
                                               (". Taxis: " + taxis) if taxis else "",
@@ -5359,7 +6137,7 @@ def render(res):
                          % (o["ride_km"], o["ride_min"], o["hub"], (o.get("parking") or {}).get("text", "?"),
                             o["car_cost"], unknown_parking(o.get("parking")), fmt_t(o["book_by"])))
             else:
-                first = ("walk to the first stop" if o["ride_source"] == "walk" else
+                first = ("walk to the first stop, leave by %s" % fmt_t(o["book_by"]) if o["ride_source"] == "walk" else
                          "ride %.1f km / %.0f min to %s ~%.0f %s%s, book by %s"
                          % (o["ride_km"], o["ride_min"], o["hub"], o["ride_cost"], cur,
                             place_fee_text(o["place_fee"], res), fmt_t(o["book_by"])))
@@ -5380,12 +6158,19 @@ def render(res):
                 out.append("    backup if missed: %s at %s, arrive %s"
                            % (o["backup"]["route"], fmt_t(o["backup"]["board"]), fmt_t(o["backup"]["arrive"])))
             elif o["backup"]:
-                out.append("    safer earlier option: book by %s, %s at %s, arrive %s"
-                           % (fmt_t(o["backup"]["book_by"]), o["backup"]["route"], fmt_t(o["backup"]["board"]),
-                              fmt_t(o["backup"]["arrive"])))
+                out.append("    safer earlier option: %s by %s, %s at %s, arrive %s"
+                           % ("leave" if car or o["ride_source"] == "walk" else "book", fmt_t(o["backup"]["book_by"]),
+                              o["backup"]["route"], fmt_t(o["backup"]["board"]), fmt_t(o["backup"]["arrive"])))
             out.append("    check: final drive %s%s" % (fr["check_drive"], ("\n           final ride quote %s" % fr["uber"])
                                                          if fr.get("uber") else ""))
             out.append("")
+    hid = (res.get("finish_info") or {}).get("hidden") or {}
+    n_hid = sum(hid.get(k, 0) for k in FINISH_HIDDEN)
+    if fin and n_hid:   # with nothing listed, a WARNING says why
+        out.append("NOT SHOWN  %d more %s with a ride: %s."
+                   % (n_hid, "plan that finishes" if n_hid == 1 else "plans that finish",
+                      hidden_finish_text(hid, cur, by, car)))
+        out.append("")
     if res.get("all_options"):
         out.append("ALL HUBS WITH SERVICE")
         for o in res["all_options"]:
@@ -5509,8 +6294,13 @@ def print_timetable(regions, fid):
 
 # --------------------------------------------------------------------------- main
 
-def _num_arg(lo=None, lo_open=False, cast=float):
-    """argparse type: a number at least lo (above lo when lo_open). A copy of drive_plan's, which imports this file."""
+# the largest option values taken: far past any trip, and short of what a date or a whole number can hold
+MAX_ARG_M, MAX_ARG_MIN, MAX_ARG_H = 1000000, 1440, 48
+
+
+def _num_arg(lo=None, hi=None, lo_open=False, cast=float):
+    """argparse type: a number from lo (above lo when lo_open) to hi. A copy of drive_plan's, which imports this
+    file."""
     def check(s):
         try:
             v = cast(s)
@@ -5520,6 +6310,8 @@ def _num_arg(lo=None, lo_open=False, cast=float):
             raise argparse.ArgumentTypeError("%r is not a number" % s)
         if lo is not None and (v < lo or (lo_open and v == lo)):
             raise argparse.ArgumentTypeError("must be %s %g" % ("above" if lo_open else "at least", lo))
+        if hi is not None and v > hi:
+            raise argparse.ArgumentTypeError("must be at most %g" % hi)
         return v
     return check
 
@@ -5527,6 +6319,7 @@ def _num_arg(lo=None, lo_open=False, cast=float):
 def build_parser():
     """The command-line parser (drive_plan.py builds park-and-ride runs with it)."""
     ap = argparse.ArgumentParser(description="Find every transit hub worth taking a ride to (GTFS based).")
+    meters, minutes = _num_arg(0, MAX_ARG_M, cast=int), _num_arg(0, MAX_ARG_MIN)
     ap.add_argument("--origin", help="'lat,lon' or an address")
     ap.add_argument("--dest", help="'lat,lon' or an address")
     ap.add_argument("--depart", default="now", help="'YYYY-MM-DD HH:MM', 'HH:MM' (next occurrence) or 'now' "
@@ -5536,44 +6329,48 @@ def build_parser():
     ap.add_argument("--region", default="auto", help="region file id in references/regions, 'auto' or 'none'")
     ap.add_argument("--feed", action="append", help="extra GTFS feed: id=URL, a URL or a local zip path (repeatable)")
     ap.add_argument("--no-discover", action="store_true", help="do not auto-discover feeds when no region file fits")
-    ap.add_argument("--radius-km", type=_num_arg(0, lo_open=True), help="max ride distance to a hub (default 70%% "
-                    "of the trip, at most 40 km; rail stations count up to 1.3 times that)")
-    ap.add_argument("--dest-walk-m", type=int, default=1500, help="max walk from last stop to destination")
-    ap.add_argument("--origin-walk-m", type=int, default=1200, help="max walk to a stop for the transit-only baseline")
-    ap.add_argument("--footpath-m", type=_num_arg(0, cast=int), default=400, help="max walk between stops when "
+    ap.add_argument("--radius-km", type=_num_arg(0, MAX_ARG_M / 1000, lo_open=True),
+                    help="max ride distance to a hub (default 70%% of the trip, "
+                    "at most 40 km; rail stations count up to 1.3 times that)")
+    ap.add_argument("--dest-walk-m", type=meters, default=1500, help="max walk from last stop to destination")
+    ap.add_argument("--origin-walk-m", type=meters, default=1200, help="max walk to a stop for the transit-only "
+                    "baseline")
+    ap.add_argument("--footpath-m", type=meters, default=400, help="max walk between stops when "
                     "transferring (0: none, only the feed's transfers.txt pairs)")
-    ap.add_argument("--min-change-min", type=float, default=2.0, help="min time for any transfer (same stop or a "
+    ap.add_argument("--min-change-min", type=minutes, default=2.0, help="min time for any transfer (same stop or a "
                     "short walk)")
-    ap.add_argument("--pickup-wait-min", type=_num_arg(0), help="minutes from booking to pickup (default from "
+    ap.add_argument("--pickup-wait-min", type=minutes, help="minutes from booking to pickup (default from "
                     "region, else 6)")
-    ap.add_argument("--safety-min", type=float, help="spare minutes planned at the hub, at the first "
+    ap.add_argument("--safety-min", type=minutes, help="spare minutes planned at the hub, at the first "
                     "stop of transit only, and before an arrive-by deadline; tighter connections show as STRETCH "
                     "(default 3; 5 with --access car, as drive_plan.py)")
-    ap.add_argument("--min-gain-min", type=float, default=10.0, help="hide ride options that gain less than this "
-                    "over transit only")
+    ap.add_argument("--min-gain-min", type=_num_arg(-MAX_ARG_MIN, MAX_ARG_MIN), default=10.0,
+                    help="hide ride options that gain less than this over transit only")
     ap.add_argument("--payment", choices=["card", "contactless", "cash"], default="card",
                     help="fare basis: card (a transit fare card such as PRESTO, or one in a phone wallet), "
                          "contactless (a bank credit/debit tap; some agencies charge it the cash fare) or cash")
-    ap.add_argument("--max-hours", type=float, help="search window length (default 4 h; longer trips get a window "
-                    "sized to the drive, up to %g h)" % MAX_WINDOW_H)
+    ap.add_argument("--max-hours", type=_num_arg(0, MAX_ARG_H, lo_open=True), help="search window length (default 4 h; "
+                    "longer trips get a window sized to the drive, up to %g h; at most %g)" % (MAX_WINDOW_H, MAX_ARG_H))
     ap.add_argument("--final-ride", choices=["auto", "on", "off"], default="auto", help="also plan transit to a stop "
-                    "short of the destination plus a ride for the rest (auto: trips of %d km or more, or when no "
-                    "stop is near the destination)" % (FINAL_RIDE_MIN_M / 1000))
+                    "short of the destination plus a ride for the rest (auto: trips of %d km or more, or when transit "
+                    "does not reach the door in the window, or only with a long walk)" % (FINAL_RIDE_MIN_M / 1000))
     ap.add_argument("--routing", choices=["auto", "osrm", "estimate"], default="auto")
     ap.add_argument("--osrm-url", default=osrm_bases()[0], help="OSRM server for ride times (default: the first of "
                     "TRIP_PLANNER_OSRM_URL, else the non-commercial demo server router.project-osrm.org)")
-    ap.add_argument("--traffic-factor", type=float, help="multiplier on OSRM free-flow times (default by time of day "
-                    "and area: typical traffic for a ride, the planning allowance for --access car)")
-    ap.add_argument("--min-saving", type=float, help="hide hubs whose ride + fare (car mode: the drive) saves less "
-                    "than this vs going all the way (default 20%% of the full ride; 0 for --access car; in ride mode "
-                    "at 0 or below, a dearer hub shows only if faster)")
+    ap.add_argument("--traffic-factor", type=_num_arg(0, 100, lo_open=True), help="multiplier on OSRM free-flow "
+                    "times (default by time of day and area: typical traffic for a ride, the planning allowance for "
+                    "--access car)")
+    ap.add_argument("--min-saving", type=_num_arg(),
+                    help="hide hubs, and plans that finish with a ride, whose rides + fare (car mode: the drive) "
+                    "save less than this vs going all the way (default 20%% of the full ride; 0 for --access car; in "
+                    "ride mode at 0 or below, a dearer hub shows only if faster)")
     ap.add_argument("--crosscheck", action="store_true", help="also ask the Transitous router (transit only "
                     "from the origin, and from each of the top hubs) as a second opinion")
-    ap.add_argument("--top", type=int, default=8, help="how many options to print in total")
+    ap.add_argument("--top", type=_num_arg(0, cast=int), default=8, help="how many options to print in total")
     ap.add_argument("--all", action="store_true", help="also list every hub with service")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--refresh", action="store_true", help="re-download feeds and the feed catalog even if cached")
-    ap.add_argument("--max-age-hours", type=float, default=72.0, help="re-download cached feeds older than this")
+    ap.add_argument("--max-age-hours", type=_num_arg(0), default=72.0, help="re-download cached feeds older than this")
     ap.add_argument("--discover", action="store_true", help="list GTFS feeds covering the trip area, then exit")
     ap.add_argument("--allow-street-match", action="store_true", help="plan even when an address with a house "
                     "number only matched the street (the point can be kilometres off)")
@@ -5583,11 +6380,11 @@ def build_parser():
                     "('list' lists them), then exit; works offline")
     ap.add_argument("--access", choices=["ride", "car"], default="ride", help="how you reach the hub: ride (Uber, "
                     "Lyft, taxi) or car (drive your own car and park; only hubs with parking count)")
-    ap.add_argument("--car-cost-per-km", type=float, default=0.17, help="car mode: running cost per km (default "
+    ap.add_argument("--car-cost-per-km", type=_num_arg(0), default=0.17, help="car mode: running cost per km (default "
                     "0.17: fuel about 0.14 + wear 0.03)")
-    ap.add_argument("--park-min", type=float, default=4.0, help="car mode: minutes to park and walk to the platform")
-    ap.add_argument("--stay-hours", type=float, default=4.0, help="car mode: hours the car stays at the hub, to price "
-                    "paid hub parking")
+    ap.add_argument("--park-min", type=minutes, default=4.0, help="car mode: minutes to park and walk to the platform")
+    ap.add_argument("--stay-hours", type=_num_arg(0), default=4.0, help="car mode: hours the car stays at the hub, to "
+                    "price paid hub parking")
     return ap
 
 
@@ -5644,6 +6441,8 @@ def _main(argv=None):
         return 0
     if not args.dest:
         ap.error("--dest is required unless --discover")
+    if args.arrive_by and args.depart not in (None, "", "now"):   # never plan on one of them and drop the other
+        raise SystemExit("give --depart or --arrive-by, not both")
     res = plan(args)
     if args.json:
         print(json.dumps(res, indent=2, default=str))

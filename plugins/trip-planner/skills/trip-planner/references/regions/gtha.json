@@ -119,7 +119,7 @@
       "urls": [
         "https://opendata.burlington.ca/gtfs-rt/GTFS_Data.zip",
         "https://files.mobilitydatabase.org/mdb-724/latest.zip",
-        "https://files.mobilitydatabase.org/mdb-724/mdb-724-202608190054/mdb-724-202608190054.zip"
+        "https://files.mobilitydatabase.org/mdb-724/mdb-724-202611130205/mdb-724-202611130205.zip"
       ],
       "bbox": {
         "min_lat": 43.25668,
@@ -127,7 +127,7 @@
         "min_lon": -79.8926,
         "max_lon": -79.72518
       },
-      "notes": "The official file is replaced about a month before each service period starts, so it can miss today. The script falls back to older copies when a file has no service on the trip date. Older versions: https://mobilitydatabase.org/feeds/gtfs/mdb-724",
+      "notes": "The official file is replaced about a month before each service period starts, so it can miss today. The script keeps the file it downloaded before until that one ends; on a first run it needs an older copy in this list. Older versions: https://mobilitydatabase.org/feeds/gtfs/mdb-724",
       "coverage": {
         "cell_deg": 0.02,
         "built": "2026-10-10",
@@ -173,7 +173,9 @@
     {
       "id": "yrt",
       "name": "York Region Transit",
-      "urls": ["https://www.yrt.ca/google/google_transit.zip", "https://files.mobilitydatabase.org/mdb-728/latest.zip"],
+      "urls": ["https://tirs.yrt.ca/google/google_transit.zip", "https://files.mobilitydatabase.org/mdb-728/latest.zip"],
+      "notes": "The file moved here from www.yrt.ca/google/google_transit.zip, which now answers 404 (checked 2027-01-01). Each file covers one service period only, so it can end before the next one is published.",
+      "ended_note": "The buses may still run: see https://yrt.ca/en/schedules-and-maps/service-schedules.aspx",
       "bbox": {
         "min_lat": 43.72912,
         "max_lat": 44.32131,
@@ -226,6 +228,7 @@
       "id": "orangeville",
       "name": "Orangeville Transit",
       "urls": ["https://metrolinx.tmix.se/gtfs/gtfs-orangeville.zip", "https://files.mobilitydatabase.org/tld-4682/latest.zip"],
+      "ended_note": "The buses may still run: see https://www.orangeville.ca/en/living-here/schedules-and-map.aspx",
       "bbox": {
         "min_lat": 43.89758,
         "max_lat": 43.93065,
@@ -241,14 +244,35 @@
     {
       "id": "grt",
       "name": "Grand River Transit",
-      "skip": true,
-      "urls": ["https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/1"],
-      "notes": "Official host unreachable on 2026-10-09 and the only mirror expired in April 2026. Use the GRT planner for Waterloo Region.",
+      "urls": ["https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/1", "https://files.mobilitydatabase.org/mdb-3150/latest.zip"],
+      "notes": "Buses in Kitchener, Waterloo and Cambridge; the ION light rail is a feed of its own (grt-ion). The official file starts at the next service period, so the mirror covers the days before it.",
       "bbox": {
-        "min_lat": 43.32,
-        "max_lat": 43.56,
-        "min_lon": -80.66,
-        "max_lon": -80.22
+        "min_lat": 43.33648,
+        "max_lat": 43.60022,
+        "min_lon": -80.71689,
+        "max_lon": -80.27167
+      },
+      "coverage": {
+        "cell_deg": 0.02,
+        "built": "2027-01-01",
+        "cells": "2166,-4017;2166,-4016;2167,-4018;2167,-4017;2167,-4016;2167,-4015;2167,-4014;2168,-4036;2168,-4023;2168,-4022;2168,-4018;2168,-4017;2168,-4016;2168,-4015;2169,-4036;2169,-4025;2169,-4024;2169,-4023;2169,-4022;2169,-4021;2169,-4020;2169,-4019;2169,-4018;2169,-4017;2169,-4016;2169,-4015;2169,-4014;2170,-4035;2170,-4034;2170,-4033;2170,-4031;2170,-4030;2170,-4028;2170,-4027;2170,-4026;2170,-4025;2170,-4024;2170,-4023;2170,-4020;2170,-4019;2170,-4018;2170,-4017;2170,-4016;2170,-4015;2170,-4014;2171,-4029;2171,-4028;2171,-4027;2171,-4026;2171,-4025;2171,-4024;2171,-4023;2171,-4022;2171,-4021;2171,-4020;2171,-4019;2171,-4018;2171,-4017;2171,-4016;2171,-4015;2172,-4030;2172,-4029;2172,-4028;2172,-4027;2172,-4026;2172,-4025;2172,-4024;2172,-4023;2172,-4022;2172,-4021;2172,-4020;2172,-4016;2172,-4015;2173,-4030;2173,-4029;2173,-4028;2173,-4027;2173,-4026;2173,-4025;2173,-4024;2173,-4023;2173,-4022;2174,-4029;2174,-4028;2174,-4027;2174,-4026;2174,-4025;2174,-4024;2175,-4028;2175,-4027;2175,-4026;2175,-4025;2176,-4028;2177,-4028;2178,-4029;2178,-4028;2179,-4029;2179,-4028;2180,-4029;2180,-4028"
+      }
+    },
+    {
+      "id": "grt-ion",
+      "name": "Grand River Transit ION",
+      "urls": ["https://webapps.regionofwaterloo.ca/api/grt-routes/api/staticfeeds/2", "https://files.mobilitydatabase.org/mdb-3151/latest.zip"],
+      "notes": "ION light rail, Kitchener (Fairway) to Waterloo (Conestoga). Same operator, fare and transfer as the Grand River Transit buses.",
+      "bbox": {
+        "min_lat": 43.42234,
+        "max_lat": 43.4983,
+        "min_lon": -80.5453,
+        "max_lon": -80.44254
+      },
+      "coverage": {
+        "cell_deg": 0.02,
+        "built": "2027-01-01",
+        "cells": "2171,-4024;2171,-4023;2172,-4026;2172,-4025;2172,-4024;2173,-4028;2173,-4027;2173,-4026;2174,-4028;2174,-4027"
       }
     }
   ],
@@ -404,18 +428,18 @@
   "utc_std_offset_hours": -5,
   "flat_fares": {
     "MiWay": {
-      "card": 3.5,
+      "card": 3.65,
       "cash": 4.5,
       "currency": "CAD",
-      "note": "2026 adult; PRESTO 3.50, credit/debit tap or cash 4.50",
+      "note": "Adult from 2027-01-01; PRESTO 3.65, credit/debit tap or cash 4.50",
       "contactless": 4.5
     },
     "Milton Transit": {
-      "card": 4.25,
-      "cash": 4.25,
+      "card": 4.5,
+      "cash": 4.5,
       "currency": "CAD",
-      "note": "2026 adult cash 4.25; Token Transit app 3.85; no PRESTO or card readers on board; free when connecting to or from GO at Milton GO, Drew Centre or the 401 park and ride",
-      "contactless": 4.25
+      "note": "Adult cash 4.50 from 2027-01-01; Token Transit app 3.85; no PRESTO or card readers on board; free when connecting to or from GO at Milton GO, Drew Centre or the 401 park and ride",
+      "contactless": 4.5
     },
     "Oakville Transit": {
       "card": 3.5,
@@ -467,22 +491,38 @@
     },
     "UP Express": {
       "pairs": {
-        "Weston|Pearson": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Mount Dennis|Weston": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Bloor|Mount Dennis": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Bloor|Weston": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Union|Bloor": {"card": 4.71, "cash": 5.30, "contactless": 5.30},
-        "Mount Dennis|Pearson": {"card": 4.89, "cash": 5.50, "contactless": 5.50},
-        "Union|Mount Dennis": {"card": 4.89, "cash": 5.50, "contactless": 5.50},
-        "Bloor|Pearson": {"card": 5.02, "cash": 5.65, "contactless": 5.65},
-        "Union|Weston": {"card": 5.02, "cash": 5.65, "contactless": 5.65},
-        "Union|Pearson": {"card": 9.25, "cash": 12.35, "contactless": 12.35}
+        "Weston|Pearson": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Mount Dennis|Weston": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Bloor|Mount Dennis": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Bloor|Weston": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Union|Bloor": {"card": 4.71, "cash": 5.30, "contactless": 4.71},
+        "Mount Dennis|Pearson": {"card": 4.89, "cash": 5.50, "contactless": 4.89},
+        "Union|Mount Dennis": {"card": 4.89, "cash": 5.50, "contactless": 4.89},
+        "Bloor|Pearson": {"card": 5.02, "cash": 5.65, "contactless": 5.02},
+        "Union|Weston": {"card": 5.02, "cash": 5.65, "contactless": 5.02},
+        "Union|Pearson": {"card": 9.25, "cash": 12.35, "contactless": 9.25}
       },
       "currency": "CAD",
-      "note": "adult one-way by station pair, either direction; card = PRESTO adult (20-64), cash and contactless = standard single ticket (the credit/debit tap price is not published on these pages, so the ticket price is used); checked 2026-10-10",
+      "note": "adult one-way by station pair, either direction; card = PRESTO adult (20-64), a credit or debit card tapped on the reader pays the same PRESTO adult fare, cash = standard single ticket; checked 2027-01-01",
       "source": "https://www.upexpress.com/en/ways-to-pay/up-express-fares",
       "source_presto": "https://www.upexpress.com/en/ways-to-pay/presto-fares",
-      "verified": "2026-10-10"
+      "verified": "2027-01-01"
+    },
+    "Grand River Transit": {
+      "card": null,
+      "contactless": null,
+      "cash": 4.0,
+      "currency": "CAD",
+      "pay": "cash, or 3.00 by GRT Pay app or EasyGO card",
+      "note": "Adult, buses and ION light rail; cash on the bus (no change) or a ticket from the machine at an ION station (cash, credit, debit) 4.00, GRT Pay or Transit app and EasyGO card 3.00; good for 120 minutes on buses and trains. No PRESTO. Checked 2027-01-01"
+    },
+    "Guelph Transit": {
+      "card": null,
+      "contactless": null,
+      "cash": 3.5,
+      "currency": "CAD",
+      "pay": "cash, or 2.95 by OnYourWay card",
+      "note": "Adult from 2027-01-01; cash 3.50, OnYourWay fare card 2.95; good for 90 minutes (paying cash, ask for a paper transfer). No PRESTO. Checked 2027-01-01"
     }
   },
   "card_discount": {
@@ -490,7 +530,7 @@
   },
   "transfer_rules": {
     "verified": "2026-10-10",
-    "notes": "Windows run from the boarding of the fare that was paid; a free leg never restarts them. 'card' means the same PRESTO card, PRESTO in a phone wallet, or bank credit/debit card tapped on every leg (the script's 'contactless' payment gets the same transfers); cash, PRESTO tickets and GO e-tickets never get One Fare. Paying cash, a paper transfer comes only from the previous agency. Sources: ttc.ca One Fare and Fares-and-passes, gotransit.com three-hour travel window, mississauga.ca/miway-transit/fares/transfers, brampton.ca transit fares and transfers, oakvilletransit.ca connecting-services and fare-policy, burlington.ca/en/transit/fares.aspx, hamilton.ca HSR transfers, milton.ca go-transit-fare-integration and transfers, yrt.ca One Fare, durhamregiontransit.com transfers. Reviewed against the official pages 2026-10-10.",
+    "notes": "Windows run from the boarding of the fare that was paid; a free leg never restarts them. 'card' means the same PRESTO card, PRESTO in a phone wallet, or bank credit/debit card tapped on every leg (the script's 'contactless' payment gets the same transfers); cash, PRESTO tickets and GO e-tickets never get One Fare. Paying cash, a paper transfer comes only from the previous agency. Sources: ttc.ca One Fare and Fares-and-passes, gotransit.com three-hour travel window, mississauga.ca/miway-transit/fares/transfers, brampton.ca transit fares and transfers, oakvilletransit.ca connecting-services and fare-policy, burlington.ca/en/transit/fares.aspx, hamilton.ca HSR transfers, milton.ca go-transit-fare-integration and transfers, yrt.ca One Fare, durhamregiontransit.com transfers, grt.ca single ticket/fare (120 minutes on buses and trains) and guelph.ca bus fares (90 minutes), both read 2027-01-01. Reviewed against the official pages 2026-10-10.",
     "paper_only": ["Milton Transit"],
     "paper_only_notes": "Agencies with no PRESTO or card readers on board (milton.ca: pay cash or Token Transit, ask for a paper transfer). Paying by card, the rider still pays these in cash, and a leg boarded on their paper transfer is a paper leg: the next agency sees that paper transfer, not a card tap.",
     "same_agency": {
@@ -528,6 +568,14 @@
       },
       "Durham Region Transit": {
         "window_min": 120,
+        "payment": ["card", "cash"]
+      },
+      "Grand River Transit": {
+        "window_min": 120,
+        "payment": ["card", "cash"]
+      },
+      "Guelph Transit": {
+        "window_min": 90,
         "payment": ["card", "cash"]
       }
     },

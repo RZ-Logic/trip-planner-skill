@@ -92,7 +92,7 @@ Town of Orangeville (Orangeville Transit)
   Attribution: Contains information licenced under the Open Government Licence – Orangeville.
 
 Regional Municipality of Waterloo (Grand River Transit)
-  Covers: gtha.json feed grt (skipped: a box only, no coverage grid ships)
+  Covers: gtha.json feeds grt, grt-ion
   Licence: Region of Waterloo Open Data Licence v.2.0
     https://regionofwaterloo-018-ca.govstack.com/government-and-council/transparency-and-accountability/open-data/
   Attribution: Contains information provided by the Regional Municipality of Waterloo under licence
@@ -236,7 +236,7 @@ Government of Canada: Natural Resources Canada (Fuel Consumption Ratings)
   Attribution: Contains information licensed under the Open Government Licence – Canada.
 
 OpenStreetMap Foundation / OpenStreetMap contributors
-  Covers: gtha.json and ontario.json outlines of airports and of Gatineau (ride_fee_places, fee_places); tolls.json interchange and bridge coordinates; costs.json fuel-market town coordinates; parking-places-east.json and parking-places-west.json lot coordinates; traffic.json built-up area boxes; and, while planning, the Overpass parking search (parking.json overpass) and the OpenStreetMap-based routing and geocoding services
+  Covers: gtha.json and ontario.json outlines of airports and of Gatineau (ride_fee_places, fee_places), and the Canada-US boundary in the Detroit, St. Clair and Niagara Rivers (across_border); tolls.json interchange and bridge coordinates; costs.json fuel-market town coordinates; parking-places-east.json and parking-places-west.json lot coordinates; traffic.json built-up area boxes; and, while planning, the Overpass parking search (parking.json overpass) and the OpenStreetMap-based routing and geocoding services
   Licence: Open Data Commons Open Database License (ODbL) 1.0; OSMF Attribution Guidelines
     https://osmfoundation.org/wiki/Licence/Attribution_Guidelines
     https://www.openstreetmap.org/copyright

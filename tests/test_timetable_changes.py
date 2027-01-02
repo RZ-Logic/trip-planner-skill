@@ -591,6 +591,34 @@ class FailedAddressNamed(Downloads):
         self.assertEqual(self.choose(dt.date(2026, 10, 20), urls=(URL, MIRROR))[1], [])
 
 
+class TwoRunsAtOnce(Downloads):
+    """Windows refuses to replace a file while another run is reading it."""
+    BY_HAND = {"id": "hand", "manual": {
+        "agency": "Hand Bus", "services": {"d": {"start": "2026-01-01", "end": "2027-12-31"}},
+        "routes": [{"route": "1", "trips": [{"service": "d", "stops": [["A", 43.5, -79.5, "10:00"],
+                                                                       ["B", 43.6, -79.5, "10:30"]]}]}]}}
+
+    def test_both_write_the_same_hand_entered_timetable(self):
+        move = os.replace
+
+        def other_run_was_first(src, dst):
+            move(src, dst)
+            raise PermissionError(13, "Access is denied", dst)
+        with mock.patch.object(th.os, "replace", other_run_was_first):
+            path = th.manual_feed_zip(self.BY_HAND)
+        self.assertEqual(os.listdir(self.cache), [os.path.basename(path)])
+        with mock.patch.object(th.os, "replace", side_effect=PermissionError(13, "Access is denied")), \
+                self.assertRaises(PermissionError):   # guard: nothing there to use
+            th.manual_feed_zip(dict(self.BY_HAND, id="other"))
+
+    def test_a_parking_reply_that_cannot_be_stored_is_used(self):
+        box, w = {"min_lat": 43.5, "min_lon": -79.6, "max_lat": 43.6, "max_lon": -79.5}, []
+        with mock.patch.object(th, "http_get", return_value=b'{"elements": [{"id": 1}]}'), \
+                mock.patch.object(th.os, "replace", side_effect=PermissionError(13, "Access is denied")):
+            self.assertEqual(th.overpass_parking(box, w), [{"id": 1}])
+        self.assertEqual((w, os.listdir(self.cache)), ([], []))
+
+
 class DayOffWording(Downloads):
     """A file without service on a day inside its dates is not said to miss that day."""
 

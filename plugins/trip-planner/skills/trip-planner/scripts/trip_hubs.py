@@ -1370,7 +1370,12 @@ def manual_feed_zip(feed):
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
         for name, text in files.items():
             z.writestr(name, text)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except PermissionError:   # Windows: another run wrote the same timetable a moment ago and is reading it
+        _remove_quietly(tmp)
+        if not os.path.exists(path):
+            raise
     return path
 
 
@@ -2539,7 +2544,7 @@ def load_catalog(max_age_h=168.0, refresh=False):
                 tmp = "%s.%d.part" % (path, os.getpid())
                 with open(tmp, "wb") as fh:
                     fh.write(data)
-                os.replace(tmp, path)
+                _when_free(lambda: os.replace(tmp, path))
                 good = True
                 break
             except Exception as e:  # noqa: BLE001
@@ -3542,10 +3547,13 @@ def overpass_parking(box, warnings, max_age_h=24.0):
         warnings.append("OpenStreetMap parking lookup failed (%s), so only the region's station parking rules "
                         "were used to pick hubs with parking." % err)
         return None
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(data, fh)
-    os.replace(tmp, path)
+    tmp = "%s.%d.part" % (path, os.getpid())
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+        os.replace(tmp, path)
+    except OSError:   # not stored this time: a full disk, or another run is reading the old copy
+        _remove_quietly(tmp)
     return data.get("elements", [])
 
 

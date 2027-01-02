@@ -337,10 +337,20 @@ class GuestChargers(unittest.TestCase):
     LIMITED = ("24 hours daily; for guests only", "24 hours daily; for guest use only", "for clients",
                "for employee use only",
                "7am-10pm; for customer use only", "GMC/ford vehicles only",
-               "Dealership business hours; for customers only")
+               "Dealership business hours; for customers only", "Not open to the public", "24 hours daily; guest use",
+               "24 hours daily; not for public use", "Visitors only", "Hotel guests", "Restricted to employees",
+               "Must be a registered guest", "Only available to residents", "Members only", "private use only",
+               "Staff and permit holders only", "Guests only, $10 per session", "24 hours daily; for student use",
+               "Employees only Mon-Fri 8am-5pm", "24 hours daily; for Nissan vehicles only")
     OPEN = ("24 hours daily", "", "primarily for client use", "staff have priority", "$25 flat rate",
             "for guest use only or with parking fee", "Mon: 9:00am-5:00pm; Tue: 9:00am-5:00pm",
-            "for customer use only; available for non-customer use with permission", "Dealership business hours")
+            "for customer use only; available for non-customer use with permission", "Dealership business hours",
+            "24 hours daily; for electric vehicles only", "electric vehicles only", "plug-in vehicles only",
+            "spots reserved for electric vehicles", "Level 2 only for vehicles under 3 m",
+            "must be a ChargePoint member", "24 hours daily; FLO members only discount",
+            "customers can pay by app only", "Dealership business hours only", "Service centre, eastbound only",
+            "available to the general public; for staff and residents", "for customers and the public",
+            "Not open to the public after 11pm", "free for customers only", "for visitors and customers")
 
     def test_on_the_way(self):
         for text in self.LIMITED:
@@ -354,6 +364,19 @@ class GuestChargers(unittest.TestCase):
         for text in self.OPEN:
             with self.subTest(access=text):
                 self.assertTrue(ev.compatible(dict(tev.nst(150), access_text=text), self.CAR))
+
+    def test_one_make_only(self):
+        for text, model, ok in (("Ford vehicles only", "mach-e", True), ("Ford vehicles only", "equinox", False),
+                                ("for GM vehicles only", "equinox", True), ("Tesla vehicles only", "model-y", True)):
+            with self.subTest(access=text, car=model):
+                car = ev.car_profile(model, nacs_adapter=True)
+                self.assertEqual(bool(ev.compatible(dict(tev.nst(150), access_text=text), car)), ok)
+
+    def test_the_words_shown(self):
+        for text, want in (("Not open to the public after 11pm", "Not open to the public after 11pm"),
+                           ("24 hours daily; Open to the public", ""),
+                           ("24 hours daily; pay by app only", "pay by app only")):
+            self.assertEqual(ev.access_note({"access_text": text}), want)
 
     def near(self, recs):
         with mock.patch.object(ev, "stations_near", return_value=[ev.norm_nlr(r) for r in recs]):
@@ -384,8 +407,9 @@ class GuestChargers(unittest.TestCase):
         e = {"type": "node", "id": 1, "lat": 44.0, "lon": -79.0,
              "tags": {"amenity": "charging_station", "socket:type1_combo": "2", "socket:type1_combo:output": "100 kW"}}
         self.assertTrue(ev.compatible(ev.norm_osm(e), self.CAR))
-        e["tags"]["access"] = "customers"
-        self.assertIsNone(ev.compatible(ev.norm_osm(e), self.CAR))
+        for who in ("customers", "private", "no", "employees", "residents", "permit"):
+            e["tags"]["access"] = who
+            self.assertIsNone(ev.compatible(ev.norm_osm(e), self.CAR), who)
 
 
 # --------------------------------------------------------------------------- nothing listed at the destination

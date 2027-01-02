@@ -441,23 +441,56 @@ def norm_nlr(r):
             "status": r.get("status_code") or "E", "source": "NLR", "country": (r.get("country") or "").upper()}
 
 
-_WHO = (r"(?:guests?|clients?|customers?|patrons?|employees?|staff|dealership|members?|students?|residents?|tenants?|"
-        r"patients?|workplace|business(?! hours)|holders?|private|service cent(?:er|re)|vehicles?)")
-_LIMITED_RE = re.compile(r"\b%s\b.*\bonly\b|\bonly (?:for|to|by)\b.*\b%s\b|\b(?:must be|restricted to|limited to|"
-                         r"reserved for)\b.*\b%s\b|\bfor\s+(?:[\w ]+\s)?%s(?:\s+use)?\s*$" % ((_WHO,) * 4))
-# 'primarily for client use', 'staff have priority', 'free for guests', 'guest use only or with parking fee'
-_OPEN_RE = re.compile(r"\b(?:primarily|priority|free|public|or with)\b|\$")
+# the people a charger may be kept for, one group or several ("patients and visitors")
+_WHO = (r"(?:guests?|clients?|customers?|patrons?|employees?|staff|members?|students?|residents?|tenants?|patients?|"
+        r"holders?|fleets?|dealership|workplace|business|private|service cent(?:er|re))")
+_LIST, _WORDS = r"(?:\s*(?:,|/|&|and|or)\s*(?:[\w'-]+\s+){0,2}?%s)*", r"(?:[\w'&/-]+\s+){0,%d}?"
+_USE = r"(?:'s)?(?:\s+(?:use|parking|charging|access))*"
+_ANYONE = _WHO[:3] + "visitors?|" + _WHO[3:]
+_LIMITED_RE = re.compile("|".join((
+    # 'hotel guests only', 'for customer use only', but not 'members only pricing'
+    "^" + _WORDS % 6 + _ANYONE + _LIST % _ANYONE + _USE + r"\s+only\b(?!\s+(?:pric|pay|discount|rate|fee))",
+    # 'for clients', 'for student use', 'restricted to employees', 'guest use', 'hotel guests'
+    r"^(?:for|restricted to|limited to|reserved for)\s+" + _WORDS % 4 + _WHO + _LIST % _WHO + _USE + "$",
+    "^" + _WORDS % 3 + "(?:" + _WHO + r"\s+use|(?:guest|customer|employee|resident|tenant)s|private)$",
+    r"\bonly\s+(?:(?:open|available|accessible)\s+)?(?:for|to|by)\s+" + _WORDS % 3 + _WHO + r"\b(?!\s+with\b)",
+    r"\bmust be\s+" + _WORDS % 4 + _WHO + r"\b")))
+# 'primarily for client use', 'free for guests only', 'guest use only or with parking fee', 'must be a FLO member'
+_OPEN_RE = re.compile(r"\b(?:primarily|priority|free(?= (?:for|to))|or with|visitors?(?!.*\bonly))\b|\$\S+ (?:for|to)\b"
+                      r"|\b(?:%s|network|app|card)\b.*\b(?:member|holder)|\bmembers? of (?:%s)\b"
+                      % (("chargepoint|flo|ivy|electrify|petro-canada|evgo|blink|shell|swtch|hypercharge",) * 2))
+_NOT_PUBLIC_RE = re.compile(r"(?:\bnot (?:open|available|accessible|for)\b[\w ]*|\bno|\bclosed to|\bnot)"
+                            r"\s+(?:the )?(?:general )?public(?: (?:use|access|charging))?$")
+_PUBLIC_RE = re.compile(r"\bpublic\b|\bopen to (?:all|everyone|anyone|others)\b|\bnon[- ]")
+_MAKE = (r"(?:gmc?|chevrolet|chevy|cadillac|buick|ford|lincoln|nissan|infiniti|hyundai|genesis|kia|toyota|lexus|honda|"
+         r"acura|bmw|mini|mercedes(?:-benz)?|audi|volkswagen|vw|porsche|volvo|polestar|mazda|subaru|mitsubishi|jaguar|"
+         r"jeep|rivian|lucid|teslas?)")
+_MAKES = r"%s(?:\s*(?:,|/|&|and|or)\s*%s)*" % (_MAKE, _MAKE)
+_ONE_MAKE_RE = re.compile(r"\b%s(?:\s+(?:vehicle|car|ev|owner|driver|customer)s?)*\s+only\b"
+                          r"|\b(?:only for|restricted to|limited to|reserved for)\s+%s\b" % (_MAKES, _MAKES))
+_GM = ("chevrolet", "gmc", "cadillac", "buick")
 _DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 _DAY_RE = re.compile(r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun): ([^;]+?)\s*(?:;|$)")
 
 
-def limited_access(st):
+def limited_access(st, car=None):
     """True when a station's access text keeps it for guests, customers, clients, employees and the like ('24 hours
-    daily; for guest use only'): a passing driver cannot count on it."""
-    t = (st.get("access_text") or "").lower()
-    if re.search(r"\bnon-", t):   # 'for customer use only; available for non-customer use with permission'
-        return False
-    return any(_LIMITED_RE.search(c) and not _OPEN_RE.search(c) for c in re.split(r"[;.]", t))
+    daily; for guest use only') or for another make of car: a passing driver cannot count on it."""
+    clauses = [re.sub(r"\s+", " ", c).strip(" ,:") for c in re.split(r"[;.]", (st.get("access_text") or "").lower())]
+    if any(_NOT_PUBLIC_RE.search(c) for c in clauses):
+        return True
+    if any(_PUBLIC_RE.search(c) and not c.startswith("not ") for c in clauses):
+        return False      # 'for customer use only; available for non-customer use with permission'
+    name = ((car or {}).get("name") or "").lower()
+    for c in clauses:
+        m = _ONE_MAKE_RE.search(c)
+        if m:
+            makes = re.findall(_MAKE, m.group())
+            if not any(name.startswith(x.rstrip("s")) or (x == "gm" and name.startswith(_GM)) for x in makes):
+                return True
+        elif _LIMITED_RE.search(c) and not _OPEN_RE.search(c):
+            return True
+    return False
 
 
 def access_note(st):
@@ -475,8 +508,8 @@ def access_note(st):
             return "" if runs[0][2] in ("12:00am-11:59pm", "12:00am-12:00am") else runs[0][2] + " daily"
         return ", ".join("%s %s" % (a if a == b else "%s-%s" % (a, b), h) for a, b, h in runs)
     t = re.sub(r"^24 hours daily\s*(?:[;.,]\s*|$)", "", t, flags=re.I)
-    t = re.sub(r"(?:NACS partner enabled|Open to Teslas only|Open to (?:the public|all (?:EV drivers|vehicles)))\.?",
-               "", t, flags=re.I).strip(" ;.")
+    t = re.sub(r"(?:NACS partner enabled|Open to Teslas only|(?<!not )Open to (?:the public|all (?:EV drivers|"
+               r"vehicles)))\.?", "", t, flags=re.I).strip(" ;.")
     return "" if t.lower() in ("na", "n/a") else t
 
 
@@ -645,7 +678,7 @@ def compatible(st, car, dc_only=True):
     """(max_kw or None, ports, [connector codes], note) for the plugs this car can use, or None (also for a station
     kept for guests, customers or employees)."""
     note = ""
-    if limited_access(st):
+    if limited_access(st, car):
         return None
     if is_tesla_site(st):
         ok, note = tesla_site_ok(st, car)

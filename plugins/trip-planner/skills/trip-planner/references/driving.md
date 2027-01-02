@@ -261,8 +261,9 @@ engine marks them: New York's for driving onto Grand Island on I-190.
 - **Stations:** public DC fast chargers within 2 miles of the route, from the NLR (ex-NREL) Alternative Fuel Stations
   API. That API carries the NRCan Canadian data and is queried with `country=all` (US and Canada; the API default is
   US only). Near the destination one search returns up to 200 stations, with a second DC-only search when that is cut
-  short, so fast chargers are never crowded out by closer Level 2 posts. Chargers whose listed access is for guests,
-  customers, clients or employees only are left out, on the way and near the destination; other limits and opening
+  short, so fast chargers are never crowded out by closer Level 2 posts. Chargers whose listed access is for one group
+  only (guests, customers, clients, employees, members, residents, students, permit holders or another make of car),
+  or that are not open to the public, are left out, on the way and near the destination; other limits and opening
   hours are shown. Records are merged per site and network, so a post never shows a neighbour's power. Coordinates
   sent to NLR are rounded to 3 decimals (about 110 m).
 - **Energy use:** the NRCan highway rating, adjusted for cruising speed and temperature (winter range
